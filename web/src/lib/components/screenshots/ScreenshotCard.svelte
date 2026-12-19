@@ -52,7 +52,7 @@
       assetId={screenshot.assetId}
       thumbhash={screenshot.asset.thumbhash}
       size={AssetMediaSize.Preview}
-      class="aspect-4/5 w-full transition-transform duration-500 group-hover/card:scale-[1.015]"
+      class="aspect-4/3 w-full transition-transform duration-500 group-hover/card:scale-[1.015]"
     />
     <span
       class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-black/35 to-transparent"

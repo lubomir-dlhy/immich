@@ -77,7 +77,7 @@
           <ActionButton {action} type="button" size="tiny" />
         {/each}
         <span class="grow"></span>
-        <ActionButton action={actions.ChangeTopics} size="small" />
+        <ActionButton action={actions.ChangeTopics} type="button" size="tiny" />
       </div>
     </div>
   </section>

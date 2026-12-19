@@ -46,13 +46,9 @@
     {#if covers.length > 0}
       <div class="relative me-6 h-12 w-9" aria-hidden="true">
         {#each [...covers].reverse() as assetId, index (assetId)}
-          <ScreenshotImage
-            {assetId}
-            class={[
-              'absolute inset-0 rounded-md shadow-sm ring-2 ring-light',
-              coverPlacement[covers.length - 1 - index],
-            ]}
-          />
+          <div class={['absolute inset-0', coverPlacement[covers.length - 1 - index]]}>
+            <ScreenshotImage {assetId} class="size-full rounded-md shadow-sm ring-2 ring-light" />
+          </div>
         {/each}
       </div>
     {/if}
