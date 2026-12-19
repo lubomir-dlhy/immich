@@ -5,6 +5,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import { PersonResponseDto, mapPerson } from 'src/dtos/person.dto.js';
 import {
+  DEFAULT_SEARCH_ORDER,
   LargeAssetSearchDto,
   MetadataSearchDto,
   PlacesResponseDto,
@@ -29,7 +30,12 @@ import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
 import { forkFeatures } from 'src/utils/fork-features.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
-import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
+import {
+  decodeMetadataCursor,
+  decodeSmartCursor,
+  encodeMetadataCursor,
+  encodeSmartCursor,
+} from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
 
 @Injectable()
@@ -244,23 +250,24 @@ export class SearchService extends BaseService {
   }
 
   private async searchMetadataV3(auth: AuthDto, dto: MetadataSearchDto): Promise<SearchResponseDto> {
+    const order = dto.orderBy ?? DEFAULT_SEARCH_ORDER;
+    const cursor = decodeMetadataCursor(order, dto.cursor);
     const { filter, scope } = await this.resolveSearchScopeV3(auth, dto);
 
-    const { offset } = decodeSearchCursor(dto.cursor);
-    const size = dto.size;
     const { hasNextPage, items } = await this.searchRepository.searchMetadataV3(
-      { take: size, skip: offset },
+      { take: dto.size, cursor },
       {
         filter,
         withExif: dto.withExif,
         withPeople: dto.withPeople,
         withStacked: dto.withStacked,
-        order: dto.orderBy,
+        order,
       },
       scope,
     );
 
-    return this.mapResponse(items, { auth }, { nextCursor: hasNextPage ? encodeSearchCursor(offset + size) : null });
+    const nextCursor = hasNextPage ? encodeMetadataCursor(order, items.at(-1)!) : null;
+    return this.mapResponse(items, { auth }, { nextCursor });
   }
 
   private async searchStatisticsV3(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
@@ -289,19 +296,20 @@ export class SearchService extends BaseService {
       throw new BadRequestException('Smart search is not enabled');
     }
 
+    const cursor = decodeSmartCursor(dto.cursor);
     const [{ filter, scope }, embedding] = await Promise.all([
       this.resolveSearchScopeV3(auth, dto),
       this.resolveEmbedding(auth, dto, machineLearning),
     ]);
 
-    // no cursor until a rank-aware pagination strategy for smart search is decided
-    const { items } = await this.searchRepository.searchSmartV3(
-      { take: dto.size },
+    const { hasNextPage, items } = await this.searchRepository.searchSmartV3(
+      { take: dto.size, cursor },
       { filter, withExif: dto.withExif, embedding },
       scope,
     );
 
-    return this.mapResponse(items, { auth });
+    const nextCursor = hasNextPage ? encodeSmartCursor(items.at(-1)!) : null;
+    return this.mapResponse(items, { auth }, { nextCursor });
   }
 
   private async resolveSearchScopeV3(
@@ -389,12 +397,9 @@ export class SearchService extends BaseService {
     page: { nextPage?: string | null; nextCursor?: string | null } = {},
   ): SearchResponseDto {
     return {
-      albums: { total: 0, count: 0, items: [], facets: [] },
       assets: {
-        total: assets.length,
         count: assets.length,
         items: assets.map((asset) => mapAsset(asset, options)),
-        facets: [],
         nextPage: page.nextPage ?? null,
         nextCursor: page.nextCursor ?? null,
       },

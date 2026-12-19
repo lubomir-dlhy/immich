@@ -8,12 +8,8 @@
   import GalleryViewer from '#lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import SearchBar from '#lib/components/shared-components/search-bar/SearchBar.svelte';
   import AssetSelectControlBar from '#lib/components/timeline/AssetSelectControlBar.svelte';
-  import ChangeDate from '#lib/components/timeline/actions/ChangeDateAction.svelte';
-  import ChangeDescription from '#lib/components/timeline/actions/ChangeDescriptionAction.svelte';
-  import ChangeLocation from '#lib/components/timeline/actions/ChangeLocationAction.svelte';
-  import DeleteAssets from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
+  import DeleteAssetsAction from '#lib/components/timeline/actions/DeleteAssetsAction.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
-  import FavoriteAction from '#lib/components/timeline/actions/FavoriteAction.svelte';
   import SetVisibilityAction from '#lib/components/timeline/actions/SetVisibilityAction.svelte';
   import { QueryParameter } from '#lib/constants.ts';
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
@@ -21,12 +17,14 @@
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
   import PetReassignModal from '#lib/modals/PetReassignModal.svelte';
-  import { createPreloadedQuery } from '#lib/queries/client.ts';
+  import { createInfiniteQuery, createPreloadedQuery, queryClient } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
+  import { getPersonQuery } from '#lib/queries/person.query.ts';
+  import { searchAssetsQuery, searchSmartQuery, updateSearchResults } from '#lib/queries/search.query.ts';
+  import { getTagByIdQuery } from '#lib/queries/tag.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
   import { lang, locale } from '#lib/stores/preferences.store.ts';
-  import { handlePromiseError } from '#lib/utils.ts';
   import { parseUtcDate } from '#lib/utils/date-time.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { isAlbumsRoute, isPeopleRoute } from '#lib/utils/navigation.ts';
@@ -34,14 +32,10 @@
   import {
     AssetTypeEnum,
     AssetVisibility,
-    getPerson,
     getPet,
     getPets,
-    getTagById,
     rejectPetAppearances,
-    searchAssets,
-    searchSmart,
-    type AlbumResponseDto,
+    type AssetBulkUpdateDto,
     type AssetResponseDto,
     type MetadataSearchDto,
     type PetResponseDto,
@@ -65,7 +59,7 @@
     mdiPawOff,
     mdiSelectAll,
   } from '@mdi/js';
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -81,16 +75,10 @@
   // manually and navigate back to that.
   let previousRoute = $state<string>(Route.explore());
 
-  let nextPage = $state(1);
-  let searchResultAlbums: AlbumResponseDto[] = $state([]);
-  let searchResultAssets: AssetResponseDto[] = $state([]);
-  let isLoading = $state(true);
   let scrollY = $state(0);
   let scrollYHistory = 0;
   let petRevision = $state(0);
-  const personNameRequests: Record<string, Promise<string>> = {};
   const petRequests: Record<string, Promise<PetResponseDto>> = {};
-  const tagNameRequests: Record<string, Promise<string>> = {};
 
   type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
   let searchQuery = $derived(page.url.searchParams.get(QueryParameter.QUERY));
@@ -98,13 +86,47 @@
   let searchTermKeys = $derived(getObjectKeys(terms));
   let currentPetId = $derived(Array.isArray(terms.petIds) && terms.petIds.length === 1 ? terms.petIds[0] : undefined);
 
+  const isSmartSearch = $derived(('query' in terms || 'queryAssetId' in terms) && config.machineLearning.clip.enabled);
+  const searchDto = $derived({ withExif: true, visibility: AssetVisibility.Timeline, ...terms });
+  const searchOptions = $derived(
+    isSmartSearch ? searchSmartQuery({ ...searchDto, language: $lang }) : searchAssetsQuery(searchDto),
+  );
+  const resultsQuery = createInfiniteQuery(() => searchOptions);
+  const searchResultAssets = $derived(resultsQuery.data?.pages.flatMap(({ assets }) => assets.items) ?? []);
+
+  const loadNextPage = () => {
+    if (resultsQuery.hasNextPage && !resultsQuery.isFetchingNextPage) {
+      void resultsQuery.fetchNextPage();
+    }
+  };
+
+  const reloadResults = () => void queryClient.resetQueries({ queryKey: searchOptions.queryKey });
+
+  const replaceResult = (updated: AssetResponseDto) =>
+    updateSearchResults(searchOptions.queryKey, (assets) =>
+      assets.map((asset) => (asset.id === updated.id ? updated : asset)),
+    );
+
+  const onAssetsUpdate = ({ ids, isFavorite }: AssetBulkUpdateDto) => {
+    if (isFavorite === undefined) {
+      return;
+    }
+
+    const updatedIds = new Set(ids);
+    updateSearchResults(searchOptions.queryKey, (assets) =>
+      assets.map((asset) => (updatedIds.has(asset.id) ? { ...asset, isFavorite } : asset)),
+    );
+  };
+
+  const removeResults = (assetIds: string[]) => {
+    const ids = new Set(assetIds);
+    updateSearchResults(searchOptions.queryKey, (assets) => assets.filter(({ id }) => !ids.has(id)));
+  };
+
   $effect(() => {
-    // Only the serialized URL query should restart the search. Tracking the
-    // parsed object can repeatedly invalidate this effect while an asset
-    // detail route is mounting.
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    searchQuery;
-    untrack(() => handlePromiseError(onSearchQueryUpdate()));
+    if (currentPetId && resultsQuery.isSuccess && !resultsQuery.isFetching && searchResultAssets.length === 0) {
+      void goto(Route.pets(), { replaceState: true });
+    }
   });
 
   $effect(() => {
@@ -139,14 +161,9 @@
       });
   });
 
-  const onAssetDelete = (assetIds: string[]) => {
-    const assetIdSet = new Set(assetIds);
-    searchResultAssets = searchResultAssets.filter((asset: AssetResponseDto) => !assetIdSet.has(asset.id));
-  };
-
   const handleSetVisibility = (assetIds: string[]) => {
     assetMultiSelectManager.clear();
-    onAssetDelete(assetIds);
+    removeResults(assetIds);
   };
 
   const handleSelectAll = () => {
@@ -177,8 +194,7 @@
         return;
       }
 
-      const selectedIds = new Set(selectedAssetIds);
-      searchResultAssets = searchResultAssets.filter(({ id }) => !selectedIds.has(id));
+      removeResults(selectedAssetIds);
       assetMultiSelectManager.clear();
     } catch (error) {
       handleError(error, $t('failed_to_update_pet'));
@@ -206,51 +222,9 @@
       });
       assetMultiSelectManager.clear();
       toastManager.primary($t('not_a_pet_selected_count', { values: { count: rejected } }));
-      await onPetAssignmentsUpdate();
+      onPetAssignmentsUpdate();
     } catch (error) {
       handleError(error, $t('pet_assignment_failed'));
-    }
-  };
-
-  async function onSearchQueryUpdate() {
-    nextPage = 1;
-    searchResultAssets = [];
-    searchResultAlbums = [];
-    await loadNextPage(true);
-    if (currentPetId && nextPage === 0 && searchResultAssets.length === 0) {
-      await goto(Route.pets(), { replaceState: true });
-    }
-  }
-
-  // eslint-disable-next-line svelte/valid-prop-names-in-kit-pages
-  export const loadNextPage = async (force?: boolean) => {
-    if (!nextPage || (isLoading && !force)) {
-      return;
-    }
-    isLoading = true;
-
-    const searchDto: SearchTerms = {
-      page: nextPage,
-      withExif: true,
-      ...terms,
-    };
-
-    try {
-      const { albums, assets } =
-        ('query' in searchDto || 'queryAssetId' in searchDto) && config.machineLearning.clip.enabled
-          ? await searchSmart({
-              smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language: $lang },
-            })
-          : await searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto } });
-
-      searchResultAlbums.push(...albums.items);
-      searchResultAssets.push(...assets.items);
-
-      nextPage = Number(assets.nextPage) || 0;
-    } catch (error) {
-      handleError(error, $t('loading_search_results_failed'));
-    } finally {
-      isLoading = false;
     }
   };
 
@@ -293,20 +267,20 @@
     return keyMap[key] || key;
   }
 
-  function getPersonName(personIds: string[]) {
-    const key = personIds.join(',');
-    let request = personNameRequests[key];
-    if (request === undefined) {
-      request = Promise.all(
-        personIds.map(async (personId) => {
-          const person = await getPerson({ id: personId });
-          return person.name || $t('no_name');
-        }),
-      ).then((personNames) => personNames.join(', '));
-      personNameRequests[key] = request;
-    }
+  async function getPersonName(personIds: string[]) {
+    const personNames = await Promise.all(
+      personIds.map(async (personId) => {
+        const person = await queryClient.query(getPersonQuery(personId));
 
-    return request;
+        if (person.name === '') {
+          return $t('no_name');
+        }
+
+        return person.name;
+      }),
+    );
+
+    return personNames.join(', ');
   }
 
   function getPetNames(petIds: string[]) {
@@ -316,9 +290,7 @@
           const pet = await getPetDetails(petId);
           return pet.name || $t('unrecognized_pet');
         } catch {
-          // A saved/shared search can outlive access to the pet identity.
-          // Keep the search usable even when its display label is no longer
-          // available to the current user.
+          // A saved or shared search can outlive access to the pet.
           return $t('unrecognized_pet');
         }
       }),
@@ -329,57 +301,49 @@
     return (petRequests[petId] ??= getPet({ id: petId }));
   }
 
-  function getTagNames(tagIds: string[] | null) {
+  async function getTagNames(tagIds: string[] | null) {
     if (tagIds === null) {
-      return Promise.resolve($t('untagged'));
+      return $t('untagged');
     }
+    const tagNames = await Promise.all(
+      tagIds.map(async (tagId) => {
+        const tag = await queryClient.query(getTagByIdQuery(tagId));
 
-    const key = tagIds.join(',');
-    let request = tagNameRequests[key];
-    if (request === undefined) {
-      request = Promise.all(
-        tagIds.map(async (tagId) => {
-          const tag = await getTagById({ id: tagId });
-          return tag.value;
-        }),
-      ).then((tagNames) => tagNames.join(', '));
-      tagNameRequests[key] = request;
-    }
+        return tag.value;
+      }),
+    );
 
-    return request;
+    return tagNames.join(', ');
   }
 
   const onAlbumAddAssets = ({ assetIds }: { assetIds: string[] }) => {
     assetMultiSelectManager.clear();
 
     if (terms.isNotInAlbum) {
-      const assetIdSet = new Set(assetIds);
-      searchResultAssets = searchResultAssets.filter((asset) => !assetIdSet.has(asset.id));
+      removeResults(assetIds);
     }
   };
 
-  const onPetAssignmentsUpdate = async () => {
+  const onPetAssignmentsUpdate = () => {
     if (!currentPetId) {
       return;
     }
 
     delete petRequests[currentPetId];
     petRevision++;
-    await onSearchQueryUpdate();
+    reloadResults();
   };
 
   const onAssetsArchive = (assetIds: string[]) => {
     if (!terms.visibility || terms.visibility === AssetVisibility.Timeline) {
-      const assetIdSet = new Set(assetIds);
-      searchResultAssets = searchResultAssets.filter((asset) => !assetIdSet.has(asset.id));
+      removeResults(assetIds);
     }
   };
 
   // TODO: add back in opposite case
   const onAssetsUnarchive = (assets: TimelineAsset[]) => {
     if (terms.visibility === AssetVisibility.Archive) {
-      const assetIdSet = new Set(assets.map((asset) => asset.id));
-      searchResultAssets = searchResultAssets.filter((asset) => !assetIdSet.has(asset.id));
+      removeResults(assets.map(({ id }) => id));
     }
   };
 
@@ -398,8 +362,7 @@
 </script>
 
 <svelte:window bind:scrollY />
-
-<OnEvents {onAlbumAddAssets} {onAssetsArchive} {onAssetsUnarchive} {onPetAssignmentsUpdate} />
+<OnEvents {onAlbumAddAssets} {onAssetsArchive} {onAssetsUnarchive} {onAssetsUpdate} {onPetAssignmentsUpdate} />
 
 {#if searchTermKeys.length > 0}
   <section id="search-chips" class="mx-auto mt-24 w-full max-w-7xl px-4 sm:px-8 lg:px-12">
@@ -463,7 +426,7 @@
 {/if}
 
 <section
-  class="m-4 mb-12 max-h-screen bg-immich-bg dark:bg-immich-dark-bg"
+  class={['m-4 mb-12 max-h-screen bg-immich-bg dark:bg-immich-dark-bg', searchTermKeys.length === 0 && 'mt-24']}
   bind:clientHeight={viewport.height}
   bind:clientWidth={viewport.width}
   bind:this={searchResultsElement}
@@ -476,7 +439,9 @@
         onEndReached={loadNextPage}
         showArchiveIcon={true}
         {viewport}
-        onReload={onSearchQueryUpdate}
+        onReload={reloadResults}
+        onAssetChange={replaceResult}
+        onAssetRemove={(id) => removeResults([id])}
         slidingWindowOffset={searchResultsElement.offsetTop}
       >
         {#snippet customThumbnailLayout(asset: AssetResponseDto, selected: boolean)}
@@ -490,7 +455,7 @@
           {/if}
         {/snippet}
       </GalleryViewer>
-    {:else if !isLoading}
+    {:else if !resultsQuery.isLoading}
       <div class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white">
         <div class="flex flex-col content-center items-center text-center">
           <Icon icon={mdiImageOffOutline} size="3.5em" />
@@ -500,7 +465,7 @@
       </div>
     {/if}
 
-    {#if isLoading}
+    {#if resultsQuery.isLoading || resultsQuery.isFetchingNextPage}
       <div class="flex items-center justify-center py-16">
         <LoadingSpinner size="giant" />
       </div>
@@ -547,30 +512,21 @@
           />
           <ActionButton action={Actions.AddToAlbum} />
           {#if assetMultiSelectManager.isAllUserOwned}
-            <FavoriteAction
-              removeFavorite={assetMultiSelectManager.isAllFavorite}
-              onFavorite={(ids, isFavorite) => {
-                for (const id of ids) {
-                  const asset = searchResultAssets.find((asset) => asset.id === id);
-                  if (asset) {
-                    asset.isFavorite = isFavorite;
-                  }
-                }
-              }}
-            />
+            <ActionButton action={Actions.Favorite} />
+            <ActionButton action={Actions.Unfavorite} />
 
             <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
               <ActionMenuItem action={Actions.AddToAlbum} />
               <DownloadAction menuItem />
-              <ChangeDate menuItem />
-              <ChangeDescription menuItem />
-              <ChangeLocation menuItem />
+              <ActionMenuItem action={Actions.ChangeDate} />
+              <ActionMenuItem action={Actions.ChangeDescription} />
+              <ActionMenuItem action={Actions.ChangeLocation} />
               <ActionMenuItem action={Actions.Archive} />
               <ActionMenuItem action={Actions.Unarchive} />
               <SetVisibilityAction menuItem onVisibilitySet={handleSetVisibility} />
               <ActionMenuItem action={Actions.Tag} />
 
-              <DeleteAssets menuItem {onAssetDelete} onUndoDelete={onSearchQueryUpdate} />
+              <DeleteAssetsAction menuItem onAssetDelete={removeResults} onUndoDelete={reloadResults} />
 
               <hr />
               <ActionMenuItem action={Actions.RegenerateThumbnailJob} />

@@ -74,7 +74,7 @@
   role="group"
   onmouseenter={() => (showOptions = true)}
   onmouseleave={() => (showOptions = false)}
-  use:focusOutside={{ onFocusOut: () => (showOptions = false) }}
+  {@attach focusOutside({ onFocusOut: () => (showOptions = false) })}
 >
   <a
     href={Route.viewPet(pet, { previousRoute: Route.pets() })}
