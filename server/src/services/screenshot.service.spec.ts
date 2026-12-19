@@ -8,6 +8,7 @@ import {
   ScreenshotState,
   ScreenshotTopicSource,
 } from 'src/enum.js';
+import { ScreenshotAnalysisError } from 'src/repositories/screenshot-analysis.repository.js';
 import {
   SCREENSHOT_ANALYSIS_PROMPT,
   ScreenshotService,
@@ -17,7 +18,9 @@ import {
 import { factory, newUuid } from 'test/small.factory.js';
 import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
-const enabledConfig = { screenshotAnalysis: { enabled: true, apiKey: 'secret-key', model: 'image-extraction' } };
+const enabledConfig = {
+  screenshotAnalysis: { enabled: true, url: 'http://router:8080/v1', apiKey: 'secret-key', model: 'image-extraction' },
+};
 
 const analysisAsset = (overrides: Record<string, unknown>) => ({
   id: 'asset-1',
@@ -30,6 +33,8 @@ const analysisAsset = (overrides: Record<string, unknown>) => ({
   model: null,
   description: null,
   previewFile: '/data/thumbs/user-1/asset-1-preview.jpeg',
+  screenshotAnalyzedAt: null,
+  screenshotAnalysisFailures: 0,
   ...overrides,
 });
 
@@ -120,17 +125,19 @@ describe(ScreenshotService.name, () => {
     it('should parse JSON surrounded by text and code fences', () => {
       const content = 'Sure! Here you go:\n```json\n' + JSON.stringify(validResponse) + '\n```\nAnything else?';
       expect(parseScreenshotAnalysis(content)).toEqual({
-        isScreenshot: true,
-        confidence: 0.92,
-        kind: ScreenshotKind.Recipe,
-        title: 'Pasta carbonara',
-        summary: 'A recipe for carbonara.',
-        topics: ['Cooking'],
-        newTopicIcon: '🍝',
-        tags: ['pasta', 'dinner'],
-        keyPoints: ['Use guanciale'],
-        links: ['example.com'],
-        language: 'en',
+        analysis: {
+          isScreenshot: true,
+          confidence: 0.92,
+          kind: ScreenshotKind.Recipe,
+          title: 'Pasta carbonara',
+          summary: 'A recipe for carbonara.',
+          topics: ['Cooking'],
+          newTopicIcon: '🍝',
+          tags: ['pasta', 'dinner'],
+          keyPoints: ['Use guanciale'],
+          links: ['example.com'],
+          language: 'en',
+        },
       });
     });
 
@@ -152,17 +159,19 @@ describe(ScreenshotService.name, () => {
       );
 
       expect(result).toEqual({
-        isScreenshot: true,
-        confidence: 1,
-        kind: ScreenshotKind.SocialPost,
-        title: 'Title',
-        summary: '42',
-        topics: ['Tools', 'Design'],
-        newTopicIcon: null,
-        tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
-        keyPoints: ['1', '2', '3', '4', '5'],
-        links: ['a.com', 'b.com'],
-        language: 'en',
+        analysis: {
+          isScreenshot: true,
+          confidence: 1,
+          kind: ScreenshotKind.SocialPost,
+          title: 'Title',
+          summary: '42',
+          topics: ['Tools', 'Design'],
+          newTopicIcon: null,
+          tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+          keyPoints: ['1', '2', '3', '4', '5'],
+          links: ['a.com', 'b.com'],
+          language: 'en',
+        },
       });
     });
 
@@ -170,15 +179,18 @@ describe(ScreenshotService.name, () => {
       const result = parseScreenshotAnalysis(
         JSON.stringify({ isScreenshot: false, kind: 'meme', language: 'english' }),
       );
-      expect(result).toMatchObject({ isScreenshot: false, kind: ScreenshotKind.Other, language: null, topics: [] });
+      expect(result).toMatchObject({
+        analysis: { isScreenshot: false, kind: ScreenshotKind.Other, language: null, topics: [] },
+      });
     });
 
-    it.each(['no json here', '{ broken json', JSON.stringify({ confidence: 1 }), '[]'])(
-      'should reject an invalid response (%s)',
-      (content) => {
-        expect(parseScreenshotAnalysis(content)).toBeNull();
-      },
-    );
+    it.each(['no json here', '{ broken json', '[]'])('should report invalid json (%s)', (content) => {
+      expect(parseScreenshotAnalysis(content)).toEqual({ error: 'invalid_json' });
+    });
+
+    it('should report a schema mismatch', () => {
+      expect(parseScreenshotAnalysis(JSON.stringify({ confidence: 1 }))).toEqual({ error: 'schema_mismatch' });
+    });
   });
 
   describe('handleQueueScreenshotAnalysis', () => {
@@ -199,6 +211,17 @@ describe(ScreenshotService.name, () => {
         { name: JobName.ScreenshotAnalysis, data: { id: 'asset-2' } },
       ]);
     });
+
+    it('should pass force to the queued jobs', async () => {
+      mocks.systemMetadata.get.mockResolvedValue(enabledConfig);
+      mocks.screenshot.streamAssetsForAnalysis.mockReturnValue(makeStream([{ id: 'asset-1' }]));
+
+      await sut.handleQueueScreenshotAnalysis({ force: true });
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.ScreenshotAnalysis, data: { id: 'asset-1', force: true } },
+      ]);
+    });
   });
 
   describe('handleScreenshotAnalysis', () => {
@@ -208,7 +231,8 @@ describe(ScreenshotService.name, () => {
       mocks.screenshot.getTopicNames.mockResolvedValue(['Cooking', 'Tools']);
       mocks.screenshot.saveAnalysis.mockResolvedValue();
       mocks.storage.readFile.mockResolvedValue(Buffer.from('image'));
-      mocks.asset.upsertJobStatus.mockResolvedValue();
+      mocks.screenshot.markAnalyzed.mockResolvedValue();
+      mocks.screenshot.recordFailure.mockResolvedValue();
     });
 
     it('should skip when disabled', async () => {
@@ -223,14 +247,39 @@ describe(ScreenshotService.name, () => {
       await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Failed);
     });
 
-    it('should skip videos and hidden assets', async () => {
-      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ type: AssetType.Video }));
-      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Skipped);
+    it.each([
+      { type: AssetType.Video },
+      { visibility: AssetVisibility.Hidden },
+      { visibility: AssetVisibility.Locked },
+      { deletedAt: new Date() },
+    ])('should never analyse %o, even when forced', async (overrides) => {
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset(overrides));
 
-      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ visibility: AssetVisibility.Hidden }));
-      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Skipped);
-
+      await expect(
+        sut.handleScreenshotAnalysis({ id: 'asset-1', force: true, skipCandidateCheck: true }),
+      ).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.storage.readFile).not.toHaveBeenCalled();
       expect(mocks.screenshotAnalysis.complete).not.toHaveBeenCalled();
+    });
+
+    it('should skip assets that were already analysed unless forced', async () => {
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ screenshotAnalyzedAt: new Date() }));
+      mocks.screenshotAnalysis.complete.mockResolvedValue({ content: JSON.stringify(validResponse), model: null });
+
+      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.screenshotAnalysis.complete).not.toHaveBeenCalled();
+
+      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1', force: true })).resolves.toBe(JobStatus.Success);
+      expect(mocks.screenshotAnalysis.complete).toHaveBeenCalledTimes(1);
+    });
+
+    it('should skip assets that failed three times unless forced', async () => {
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ screenshotAnalysisFailures: 3 }));
+      mocks.screenshotAnalysis.complete.mockResolvedValue({ content: JSON.stringify(validResponse), model: null });
+
+      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Skipped);
+      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1', force: true })).resolves.toBe(JobStatus.Success);
+      expect(mocks.screenshot.markAnalyzed).toHaveBeenCalledWith('asset-1');
     });
 
     it('should mark non-candidates as processed without calling the model', async () => {
@@ -240,17 +289,23 @@ describe(ScreenshotService.name, () => {
 
       expect(mocks.screenshotAnalysis.complete).not.toHaveBeenCalled();
       expect(mocks.screenshot.saveAnalysis).not.toHaveBeenCalled();
-      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
-        assetId: 'asset-1',
-        screenshotAnalyzedAt: expect.any(Date),
-      });
+      expect(mocks.screenshot.markAnalyzed).toHaveBeenCalledWith('asset-1');
     });
 
-    it('should analyse non-candidates when forced', async () => {
+    it('should keep the candidate filter for forced re-runs', async () => {
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ make: 'Canon', model: 'EOS R6' }));
+
+      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1', force: true })).resolves.toBe(JobStatus.Success);
+      expect(mocks.screenshotAnalysis.complete).not.toHaveBeenCalled();
+    });
+
+    it('should analyse non-candidates when the candidate check is skipped', async () => {
       mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ make: 'Canon', model: 'EOS R6' }));
       mocks.screenshotAnalysis.complete.mockResolvedValue({ content: JSON.stringify(validResponse), model: 'gpt' });
 
-      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1', force: true })).resolves.toBe(JobStatus.Success);
+      await expect(
+        sut.handleScreenshotAnalysis({ id: 'asset-1', force: true, skipCandidateCheck: true }),
+      ).resolves.toBe(JobStatus.Success);
       expect(mocks.screenshotAnalysis.complete).toHaveBeenCalled();
     });
 
@@ -265,7 +320,7 @@ describe(ScreenshotService.name, () => {
       expect(mocks.storage.readFile).toHaveBeenCalledWith('/data/thumbs/user-1/asset-1-preview.jpeg');
       expect(mocks.screenshot.getTopicNames).toHaveBeenCalledWith('user-1', 80);
       expect(mocks.screenshotAnalysis.complete).toHaveBeenCalledWith({
-        url: 'http://192.168.2.15:8080/v1',
+        url: 'http://router:8080/v1',
         apiKey: 'secret-key',
         model: 'image-extraction',
         timeoutMs: 120_000,
@@ -301,10 +356,8 @@ describe(ScreenshotService.name, () => {
         },
         [{ name: 'Cooking', icon: '🍝' }],
       );
-      expect(mocks.asset.upsertJobStatus).toHaveBeenCalledWith({
-        assetId: 'asset-1',
-        screenshotAnalyzedAt: expect.any(Date),
-      });
+      expect(mocks.screenshot.markAnalyzed).toHaveBeenCalledWith('asset-1');
+      expect(mocks.screenshot.recordFailure).not.toHaveBeenCalled();
     });
 
     it('should not assign topics to images that are not screenshots', async () => {
@@ -321,25 +374,31 @@ describe(ScreenshotService.name, () => {
       );
     });
 
-    it('should fail and log the router error without the api key', async () => {
-      mocks.screenshotAnalysis.complete.mockRejectedValue(
-        new Error('Chat completion request failed with status 503: all providers failed'),
-      );
+    it('should record a failure and log only the category and status on an upstream error', async () => {
+      mocks.screenshotAnalysis.complete.mockRejectedValue(new ScreenshotAnalysisError('http_status', 503));
 
       await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Failed);
 
       expect(mocks.screenshot.saveAnalysis).not.toHaveBeenCalled();
-      expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
-      const logged = vi.mocked(mocks.logger.error).mock.calls.flat().join(' ');
-      expect(logged).toContain('all providers failed');
+      expect(mocks.screenshot.markAnalyzed).not.toHaveBeenCalled();
+      expect(mocks.screenshot.recordFailure).toHaveBeenCalledWith('asset-1');
+      const logged = vi.mocked(mocks.logger.warn).mock.calls.flat().join(' ');
+      expect(logged).toContain('category=http_status');
+      expect(logged).toContain('status=503');
       expect(logged).not.toContain('secret-key');
     });
 
-    it('should fail on an invalid model response', async () => {
-      mocks.screenshotAnalysis.complete.mockResolvedValue({ content: 'I cannot help with that.', model: null });
+    it('should record a failure without logging the model output', async () => {
+      mocks.screenshotAnalysis.complete.mockResolvedValue({ content: 'I cannot help with that.', model: 'model-x' });
 
       await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Failed);
+
       expect(mocks.screenshot.saveAnalysis).not.toHaveBeenCalled();
+      expect(mocks.screenshot.recordFailure).toHaveBeenCalledWith('asset-1');
+      const logged = vi.mocked(mocks.logger.warn).mock.calls.flat().join(' ');
+      expect(logged).toContain('category=invalid_json');
+      expect(logged).toContain('model=model-x');
+      expect(logged).not.toContain('cannot help');
     });
   });
 
@@ -470,12 +529,13 @@ describe(ScreenshotService.name, () => {
     it('should queue a forced analysis', async () => {
       mocks.systemMetadata.get.mockResolvedValue(enabledConfig);
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({}));
 
       await sut.analyze(factory.auth(), 'asset-1');
 
       expect(mocks.job.queue).toHaveBeenCalledWith({
         name: JobName.ScreenshotAnalysis,
-        data: { id: 'asset-1', force: true },
+        data: { id: 'asset-1', force: true, skipCandidateCheck: true },
       });
     });
 
@@ -483,12 +543,56 @@ describe(ScreenshotService.name, () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
       await expect(sut.analyze(factory.auth(), 'asset-1')).rejects.toBeInstanceOf(BadRequestException);
     });
+
+    it.each([AssetVisibility.Locked, AssetVisibility.Hidden])('should reject %s assets', async (visibility) => {
+      mocks.systemMetadata.get.mockResolvedValue(enabledConfig);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ visibility }));
+
+      await expect(sut.analyze(factory.auth(), 'asset-1')).rejects.toThrow(
+        'Only images on the timeline or in the archive can be analysed',
+      );
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
   });
 
   describe('createTopic', () => {
     it('should reject duplicate names', async () => {
       mocks.screenshot.getTopicByName.mockResolvedValue({ id: 'topic-1' } as any);
       await expect(sut.createTopic(factory.auth(), { name: 'cooking' })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('should turn a concurrent unique violation into a bad request', async () => {
+      mocks.screenshot.getTopicByName.mockResolvedValue(void 0);
+      mocks.screenshot.createTopic.mockRejectedValue(
+        Object.assign(new Error('duplicate key'), { constraint_name: 'screenshot_topic_ownerId_name_idx' }),
+      );
+
+      await expect(sut.createTopic(factory.auth(), { name: 'Cooking' })).rejects.toThrow(
+        new BadRequestException('A topic with that name already exists'),
+      );
+    });
+
+    it('should rethrow other errors', async () => {
+      mocks.screenshot.getTopicByName.mockResolvedValue(void 0);
+      mocks.screenshot.createTopic.mockRejectedValue(new Error('connection lost'));
+
+      await expect(sut.createTopic(factory.auth(), { name: 'Cooking' })).rejects.toThrow('connection lost');
+    });
+  });
+
+  describe('updateTopic', () => {
+    it('should turn a concurrent unique violation into a bad request', async () => {
+      const id = newUuid();
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      mocks.screenshot.getTopicByName.mockResolvedValue(void 0);
+      mocks.screenshot.updateTopic.mockRejectedValue(
+        Object.assign(new Error('duplicate key'), { constraint_name: 'screenshot_topic_ownerId_name_idx' }),
+      );
+
+      await expect(sut.updateTopic(factory.auth(), id, { name: 'Cooking' })).rejects.toThrow(
+        new BadRequestException('A topic with that name already exists'),
+      );
     });
   });
 

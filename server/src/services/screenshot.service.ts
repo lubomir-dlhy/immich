@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import z from 'zod';
+import { SCREENSHOT_ANALYSIS_MAX_FAILURES } from 'src/constants.js';
 import { OnJob } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
@@ -28,9 +29,15 @@ import {
   ScreenshotKind,
   ScreenshotTopicSource,
 } from 'src/enum.js';
+import {
+  ScreenshotAnalysisError,
+  type ScreenshotAnalysisErrorCategory,
+} from 'src/repositories/screenshot-analysis.repository.js';
+import { VISIBLE_ASSET_STATES } from 'src/repositories/screenshot.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobOf } from 'src/types.js';
+import { isScreenshotTopicNameConstraint } from 'src/utils/database.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched } from 'src/utils/misc.js';
 
@@ -149,35 +156,60 @@ const parseJsonObject = (content: string): unknown => {
   }
 };
 
-export const parseScreenshotAnalysis = (content: string): ScreenshotAnalysis | null => {
-  const result = ScreenshotAnalysisSchema.safeParse(parseJsonObject(content));
+export type ScreenshotAnalysisParseResult =
+  | { analysis: ScreenshotAnalysis }
+  | { error: Extract<ScreenshotAnalysisErrorCategory, 'invalid_json' | 'schema_mismatch'> };
+
+export const parseScreenshotAnalysis = (content: string): ScreenshotAnalysisParseResult => {
+  const json = parseJsonObject(content);
+  if (json === undefined) {
+    return { error: 'invalid_json' };
+  }
+
+  const result = ScreenshotAnalysisSchema.safeParse(json);
   if (!result.success) {
-    return null;
+    return { error: 'schema_mismatch' };
   }
 
   const analysis = result.data;
   const confidence = Number.isFinite(analysis.confidence) ? Math.min(1, Math.max(0, analysis.confidence)) : 0;
 
   return {
-    isScreenshot: analysis.isScreenshot,
-    confidence,
-    kind: toKind(analysis.kind),
-    title: analysis.title.slice(0, 200),
-    summary: analysis.summary.slice(0, 2000),
-    topics: uniqueCaseInsensitive(
-      analysis.topics.map((topic) => topic.slice(0, 60)),
-      MAX_TOPICS,
-    ),
-    newTopicIcon: analysis.newTopicIcon ? analysis.newTopicIcon.slice(0, 16) : null,
-    tags: uniqueCaseInsensitive(
-      analysis.tags.map((tag) => tag.replace(/^#+/, '').trim()),
-      MAX_TAGS,
-    ),
-    keyPoints: analysis.keyPoints.filter(Boolean).slice(0, MAX_KEY_POINTS),
-    links: [...new Set(analysis.links.filter(Boolean))].slice(0, MAX_LINKS),
-    language: toLanguage(analysis.language),
+    analysis: {
+      isScreenshot: analysis.isScreenshot,
+      confidence,
+      kind: toKind(analysis.kind),
+      title: analysis.title.slice(0, 200),
+      summary: analysis.summary.slice(0, 2000),
+      topics: uniqueCaseInsensitive(
+        analysis.topics.map((topic) => topic.slice(0, 60)),
+        MAX_TOPICS,
+      ),
+      newTopicIcon: analysis.newTopicIcon ? analysis.newTopicIcon.slice(0, 16) : null,
+      tags: uniqueCaseInsensitive(
+        analysis.tags.map((tag) => tag.replace(/^#+/, '').trim()),
+        MAX_TAGS,
+      ),
+      keyPoints: analysis.keyPoints.filter(Boolean).slice(0, MAX_KEY_POINTS),
+      links: [...new Set(analysis.links.filter(Boolean))].slice(0, MAX_LINKS),
+      language: toLanguage(analysis.language),
+    },
   };
 };
+
+const DUPLICATE_TOPIC_MESSAGE = 'A topic with that name already exists';
+
+const rethrowDuplicateTopic = (error: unknown): never => {
+  if (isScreenshotTopicNameConstraint(error)) {
+    throw new BadRequestException(DUPLICATE_TOPIC_MESSAGE);
+  }
+  throw error;
+};
+
+type AnalyzableAsset = { type: AssetType; visibility: AssetVisibility; deletedAt: Date | null };
+
+const isAnalyzable = ({ type, visibility, deletedAt }: AnalyzableAsset) =>
+  type === AssetType.Image && VISIBLE_ASSET_STATES.includes(visibility) && !deletedAt;
 
 @Injectable()
 export class ScreenshotService extends BaseService {
@@ -267,20 +299,25 @@ export class ScreenshotService extends BaseService {
       throw new BadRequestException('Screenshot analysis is disabled');
     }
 
-    await this.jobRepository.queue({ name: JobName.ScreenshotAnalysis, data: { id: assetId, force: true } });
+    const asset = await this.screenshotRepository.getAssetForAnalysis(assetId);
+    if (!asset || !isAnalyzable(asset)) {
+      throw new BadRequestException('Only images on the timeline or in the archive can be analysed');
+    }
+
+    await this.jobRepository.queue({
+      name: JobName.ScreenshotAnalysis,
+      data: { id: assetId, force: true, skipCandidateCheck: true },
+    });
   }
 
   async createTopic(auth: AuthDto, { name, icon }: ScreenshotTopicCreateDto): Promise<ScreenshotTopicResponseDto> {
     if (await this.screenshotRepository.getTopicByName(auth.user.id, name)) {
-      throw new BadRequestException('A topic with that name already exists');
+      throw new BadRequestException(DUPLICATE_TOPIC_MESSAGE);
     }
 
-    const topic = await this.screenshotRepository.createTopic({
-      ownerId: auth.user.id,
-      name,
-      icon: icon ?? null,
-      source: ScreenshotTopicSource.User,
-    });
+    const topic = await this.screenshotRepository
+      .createTopic({ ownerId: auth.user.id, name, icon: icon ?? null, source: ScreenshotTopicSource.User })
+      .catch(rethrowDuplicateTopic);
     this.sendChanged(auth);
 
     return mapScreenshotTopic({ ...topic, count: 0, inboxCount: 0, coverAssetIds: [] });
@@ -292,15 +329,17 @@ export class ScreenshotService extends BaseService {
     if (dto.name) {
       const duplicate = await this.screenshotRepository.getTopicByName(auth.user.id, dto.name);
       if (duplicate && duplicate.id !== id) {
-        throw new BadRequestException('A topic with that name already exists');
+        throw new BadRequestException(DUPLICATE_TOPIC_MESSAGE);
       }
     }
 
-    await this.screenshotRepository.updateTopic(id, {
-      ...(dto.name !== undefined && { name: dto.name }),
-      ...(dto.icon !== undefined && { icon: dto.icon }),
-      source: ScreenshotTopicSource.User,
-    });
+    await this.screenshotRepository
+      .updateTopic(id, {
+        ...(dto.name !== undefined && { name: dto.name }),
+        ...(dto.icon !== undefined && { icon: dto.icon }),
+        source: ScreenshotTopicSource.User,
+      })
+      .catch(rethrowDuplicateTopic);
     this.sendChanged(auth);
 
     return this.getTopicResponse(auth.user.id, id);
@@ -308,7 +347,7 @@ export class ScreenshotService extends BaseService {
 
   async deleteTopic(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.ScreenshotTopicDelete, ids: [id] });
-    await this.screenshotRepository.deleteTopic(id);
+    await this.screenshotRepository.deleteTopic(auth.user.id, id);
     this.sendChanged(auth);
   }
 
@@ -336,7 +375,7 @@ export class ScreenshotService extends BaseService {
 
     for await (const assets of batched(this.screenshotRepository.streamAssetsForAnalysis(force))) {
       await this.jobRepository.queueAll(
-        assets.map((asset) => ({ name: JobName.ScreenshotAnalysis, data: { id: asset.id } })),
+        assets.map((asset) => ({ name: JobName.ScreenshotAnalysis, data: { id: asset.id, ...(force && { force }) } })),
       );
     }
 
@@ -344,7 +383,11 @@ export class ScreenshotService extends BaseService {
   }
 
   @OnJob({ name: JobName.ScreenshotAnalysis, queue: QueueName.ScreenshotAnalysis })
-  async handleScreenshotAnalysis({ id, force }: JobOf<JobName.ScreenshotAnalysis>): Promise<JobStatus> {
+  async handleScreenshotAnalysis({
+    id,
+    force,
+    skipCandidateCheck,
+  }: JobOf<JobName.ScreenshotAnalysis>): Promise<JobStatus> {
     const { screenshotAnalysis: config } = await this.getConfig({ withCache: true });
     if (!config.enabled) {
       return JobStatus.Skipped;
@@ -355,7 +398,14 @@ export class ScreenshotService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (asset.type !== AssetType.Image || asset.visibility === AssetVisibility.Hidden || asset.deletedAt) {
+    if (!isAnalyzable(asset)) {
+      return JobStatus.Skipped;
+    }
+
+    if (
+      !force &&
+      (asset.screenshotAnalyzedAt || (asset.screenshotAnalysisFailures ?? 0) >= SCREENSHOT_ANALYSIS_MAX_FAILURES)
+    ) {
       return JobStatus.Skipped;
     }
 
@@ -363,8 +413,8 @@ export class ScreenshotService extends BaseService {
       return JobStatus.Failed;
     }
 
-    if (!force && !isScreenshotCandidate(asset)) {
-      await this.assetRepository.upsertJobStatus({ assetId: id, screenshotAnalyzedAt: new Date() });
+    if (!skipCandidateCheck && !isScreenshotCandidate(asset)) {
+      await this.screenshotRepository.markAnalyzed(id);
       return JobStatus.Success;
     }
 
@@ -394,19 +444,19 @@ export class ScreenshotService extends BaseService {
           },
         ],
       });
-    } catch (error: any) {
-      this.logger.error(`Screenshot analysis request for asset ${id} failed: ${error?.message ?? error}`);
-      return JobStatus.Failed;
+    } catch (error) {
+      if (!(error instanceof ScreenshotAnalysisError)) {
+        throw error;
+      }
+      return this.failAnalysis(id, error.category, error.status, null);
     }
 
-    const analysis = parseScreenshotAnalysis(result.content);
-    if (!analysis) {
-      this.logger.warn(
-        `Screenshot analysis for asset ${id} returned an invalid response: ${result.content.slice(0, 200)}`,
-      );
-      return JobStatus.Failed;
+    const parsed = parseScreenshotAnalysis(result.content);
+    if ('error' in parsed) {
+      return this.failAnalysis(id, parsed.error, undefined, result.model);
     }
 
+    const { analysis } = parsed;
     const topics = analysis.isScreenshot ? analysis.topics.map((name) => ({ name, icon: analysis.newTopicIcon })) : [];
 
     await this.screenshotRepository.saveAnalysis(
@@ -427,11 +477,24 @@ export class ScreenshotService extends BaseService {
       },
       topics,
     );
-    await this.assetRepository.upsertJobStatus({ assetId: id, screenshotAnalyzedAt: new Date() });
+    await this.screenshotRepository.markAnalyzed(id);
     this.resourceRepository.send({ userIds: [asset.ownerId], changed: [Resource.screenshots()] });
 
     this.logger.debug(`Analysed asset ${id} as ${analysis.isScreenshot ? analysis.kind : 'not a screenshot'}`);
     return JobStatus.Success;
+  }
+
+  private async failAnalysis(
+    id: string,
+    category: ScreenshotAnalysisErrorCategory,
+    status: number | undefined,
+    model: string | null,
+  ) {
+    await this.screenshotRepository.recordFailure(id);
+    this.logger.warn(
+      `Screenshot analysis failed for asset ${id}: category=${category} status=${status ?? 'none'} model=${model ?? 'unknown'}`,
+    );
+    return JobStatus.Failed;
   }
 
   private async findOrFail(ownerId: string, assetId: string) {

@@ -184,7 +184,7 @@ export class JobService extends BaseService {
         if (asset.type === AssetType.Video) {
           jobs.push({ name: JobName.AssetEncodeVideo, data: item.data });
         } else if (asset.type === AssetType.Image) {
-          jobs.push({ name: JobName.ScreenshotAnalysis, data: item.data });
+          jobs.push({ name: JobName.ScreenshotAnalysis, data: { id: item.data.id } });
         }
 
         await this.jobRepository.queueAll(jobs);

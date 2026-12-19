@@ -2,8 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { Kysely, sql, type Insertable, type Updateable } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
+import { SCREENSHOT_ANALYSIS_MAX_FAILURES } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AssetFileType, AssetType, AssetVisibility, ScreenshotState, ScreenshotTopicSource } from 'src/enum.js';
+import {
+  AssetFileType,
+  AssetType,
+  AssetVisibility,
+  DatabaseLock,
+  ScreenshotState,
+  ScreenshotTopicSource,
+} from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { ScreenshotTopicTable } from 'src/schema/tables/screenshot-topic.table.js';
 import { ScreenshotTable } from 'src/schema/tables/screenshot.table.js';
@@ -11,7 +19,7 @@ import { withFilePath } from 'src/utils/database.js';
 
 export type ScreenshotAnalysisValues = Omit<
   Insertable<ScreenshotTable>,
-  'state' | 'reviewedAt' | 'searchText' | 'createdAt' | 'updatedAt' | 'updateId'
+  'state' | 'reviewedAt' | 'topicsEditedAt' | 'searchText' | 'createdAt' | 'updatedAt' | 'updateId'
 >;
 
 export type ScreenshotTopicInput = { name: string; icon: string | null };
@@ -24,7 +32,7 @@ export type ScreenshotSearchOptions = {
   size: number;
 };
 
-const VISIBLE_ASSET_STATES = [AssetVisibility.Timeline, AssetVisibility.Archive];
+export const VISIBLE_ASSET_STATES = [AssetVisibility.Timeline, AssetVisibility.Archive];
 
 const escapeLike = (value: string) => value.replaceAll(/[\\%_]/g, (match) => `\\${match}`);
 
@@ -39,6 +47,7 @@ export class ScreenshotRepository {
     return this.db
       .selectFrom('asset')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
       .select((eb) => [
         'asset.id',
         'asset.ownerId',
@@ -49,6 +58,8 @@ export class ScreenshotRepository {
         'asset_exif.make',
         'asset_exif.model',
         'asset_exif.description',
+        'asset_job_status.screenshotAnalyzedAt',
+        'asset_job_status.screenshotAnalysisFailures',
         withFilePath(eb, AssetFileType.Preview).as('previewFile'),
       ])
       .where('asset.id', '=', id)
@@ -63,12 +74,42 @@ export class ScreenshotRepository {
       .$if(!force, (qb) =>
         qb
           .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
-          .where('asset_job_status.screenshotAnalyzedAt', 'is', null),
+          .where('asset_job_status.screenshotAnalyzedAt', 'is', null)
+          .where((eb) =>
+            eb.or([
+              eb('asset_job_status.screenshotAnalysisFailures', 'is', null),
+              eb('asset_job_status.screenshotAnalysisFailures', '<', SCREENSHOT_ANALYSIS_MAX_FAILURES),
+            ]),
+          ),
       )
       .where('asset.type', '=', AssetType.Image)
       .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .where('asset.visibility', 'in', VISIBLE_ASSET_STATES)
       .stream();
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async markAnalyzed(assetId: string) {
+    await this.db
+      .insertInto('asset_job_status')
+      .values({ assetId, screenshotAnalyzedAt: new Date(), screenshotAnalysisFailures: 0 })
+      .onConflict((oc) =>
+        oc.column('assetId').doUpdateSet({ screenshotAnalyzedAt: new Date(), screenshotAnalysisFailures: 0 }),
+      )
+      .execute();
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async recordFailure(assetId: string) {
+    await this.db
+      .insertInto('asset_job_status')
+      .values({ assetId, screenshotAnalysisFailures: 1 })
+      .onConflict((oc) =>
+        oc.column('assetId').doUpdateSet({
+          screenshotAnalysisFailures: sql`"asset_job_status"."screenshotAnalysisFailures" + 1`,
+        }),
+      )
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER] })
@@ -88,7 +129,8 @@ export class ScreenshotRepository {
 
   saveAnalysis(values: ScreenshotAnalysisValues, topics: ScreenshotTopicInput[]) {
     return this.db.transaction().execute(async (trx) => {
-      await trx
+      await this.lockOwner(trx, values.ownerId);
+      const { topicsEditedAt } = await trx
         .insertInto('screenshot')
         .values({ ...values, searchText: '' })
         .onConflict((oc) =>
@@ -106,47 +148,51 @@ export class ScreenshotRepository {
             analyzedAt: eb.ref('excluded.analyzedAt'),
           })),
         )
-        .execute();
+        .returning('screenshot.topicsEditedAt')
+        .executeTakeFirstOrThrow();
 
-      await trx
-        .deleteFrom('screenshot_topic_asset')
-        .where('screenshot_topic_asset.assetId', '=', values.assetId)
-        .where('screenshot_topic_asset.topicId', 'in', (eb) =>
-          eb
+      if (!topicsEditedAt) {
+        await trx
+          .deleteFrom('screenshot_topic_asset')
+          .where('screenshot_topic_asset.assetId', '=', values.assetId)
+          .where('screenshot_topic_asset.source', '=', ScreenshotTopicSource.Ai)
+          .execute();
+
+        if (topics.length > 0) {
+          await trx
+            .insertInto('screenshot_topic')
+            .values(
+              topics.map(({ name, icon }) => ({
+                ownerId: values.ownerId,
+                name,
+                icon,
+                source: ScreenshotTopicSource.Ai,
+              })),
+            )
+            .onConflict((oc) => oc.doNothing())
+            .execute();
+
+          const topicIds = await trx
             .selectFrom('screenshot_topic')
             .select('screenshot_topic.id')
             .where('screenshot_topic.ownerId', '=', values.ownerId)
-            .where('screenshot_topic.source', '=', ScreenshotTopicSource.Ai),
-        )
-        .execute();
+            .where(
+              sql`lower("screenshot_topic"."name")`,
+              'in',
+              topics.map(({ name }) => name.toLowerCase()),
+            )
+            .execute();
 
-      if (topics.length > 0) {
-        await trx
-          .insertInto('screenshot_topic')
-          .values(
-            topics.map(({ name, icon }) => ({ ownerId: values.ownerId, name, icon, source: ScreenshotTopicSource.Ai })),
-          )
-          .onConflict((oc) => oc.doNothing())
-          .execute();
+          await this.linkTopics(
+            trx,
+            topicIds.map(({ id }) => ({ topicId: id, assetId: values.assetId })),
+            ScreenshotTopicSource.Ai,
+          );
+        }
 
-        const topicIds = await trx
-          .selectFrom('screenshot_topic')
-          .select('screenshot_topic.id')
-          .where('screenshot_topic.ownerId', '=', values.ownerId)
-          .where(
-            sql`lower("screenshot_topic"."name")`,
-            'in',
-            topics.map(({ name }) => name.toLowerCase()),
-          )
-          .execute();
-
-        await this.linkTopics(
-          trx,
-          topicIds.map(({ id }) => ({ topicId: id, assetId: values.assetId })),
-        );
+        await this.deleteEmptyAiTopics(trx, values.ownerId);
       }
 
-      await this.deleteEmptyAiTopics(trx, values.ownerId);
       await this.refreshSearchText(trx, [values.assetId]);
     });
   }
@@ -310,11 +356,18 @@ export class ScreenshotRepository {
 
   setTopics(ownerId: string, assetId: string, topicIds: string[]) {
     return this.db.transaction().execute(async (trx) => {
+      await this.lockOwner(trx, ownerId);
       await trx.deleteFrom('screenshot_topic_asset').where('screenshot_topic_asset.assetId', '=', assetId).execute();
       await this.linkTopics(
         trx,
         topicIds.map((topicId) => ({ topicId, assetId })),
+        ScreenshotTopicSource.User,
       );
+      await trx
+        .updateTable('screenshot')
+        .set({ topicsEditedAt: new Date() })
+        .where('screenshot.assetId', '=', assetId)
+        .execute();
       await this.deleteEmptyAiTopics(trx, ownerId);
       await this.refreshSearchText(trx, [assetId]);
     });
@@ -352,8 +405,9 @@ export class ScreenshotRepository {
     });
   }
 
-  deleteTopic(id: string) {
+  deleteTopic(ownerId: string, id: string) {
     return this.db.transaction().execute(async (trx) => {
+      await this.lockOwner(trx, ownerId);
       const assetIds = await this.getTopicAssetIds(trx, [id]);
       await trx.deleteFrom('screenshot_topic').where('screenshot_topic.id', '=', id).execute();
       await this.refreshSearchText(trx, assetIds);
@@ -362,6 +416,7 @@ export class ScreenshotRepository {
 
   mergeTopics(ownerId: string, targetId: string, sourceIds: string[]) {
     return this.db.transaction().execute(async (trx) => {
+      await this.lockOwner(trx, ownerId);
       const assetIds = await this.getTopicAssetIds(trx, sourceIds);
       await trx
         .updateTable('screenshot_topic')
@@ -371,6 +426,7 @@ export class ScreenshotRepository {
       await this.linkTopics(
         trx,
         assetIds.map((assetId) => ({ topicId: targetId, assetId })),
+        ScreenshotTopicSource.User,
       );
       await trx.deleteFrom('screenshot_topic').where('screenshot_topic.id', 'in', sourceIds).execute();
       await this.deleteEmptyAiTopics(trx, ownerId);
@@ -388,15 +444,27 @@ export class ScreenshotRepository {
     return rows.map(({ assetId }) => assetId);
   }
 
-  private async linkTopics(trx: Executor, links: Array<{ topicId: string; assetId: string }>) {
+  private async lockOwner(trx: Executor, ownerId: string) {
+    await sql`SELECT pg_advisory_xact_lock(${DatabaseLock.ScreenshotTopics}::int, hashtext(${ownerId}))`.execute(trx);
+  }
+
+  private async linkTopics(
+    trx: Executor,
+    links: Array<{ topicId: string; assetId: string }>,
+    source: ScreenshotTopicSource,
+  ) {
     if (links.length === 0) {
       return;
     }
 
     await trx
       .insertInto('screenshot_topic_asset')
-      .values(links)
-      .onConflict((oc) => oc.doNothing())
+      .values(links.map((link) => ({ ...link, source })))
+      .onConflict((oc) =>
+        source === ScreenshotTopicSource.User
+          ? oc.columns(['topicId', 'assetId']).doUpdateSet({ source })
+          : oc.doNothing(),
+      )
       .execute();
   }
 

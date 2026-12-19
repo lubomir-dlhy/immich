@@ -478,9 +478,15 @@ const AdminConfigSchemaWithVisibility = z
     screenshotAnalysis: z
       .object({
         enabled: configBool.describe('Whether screenshot analysis is enabled').meta({ visibility: User }),
-        url: z.url().describe('Base URL of the OpenAI-compatible API, including the version path (for example /v1)'),
+        url: emptyOrUrl('Screenshot analysis URL must be an empty string or a valid URL').describe(
+          'Base URL of the OpenAI-compatible API, including the version path (for example /v1)',
+        ),
         apiKey: z.string().describe('Bearer token sent to the API'),
         model: z.string().min(1).describe('Vision model name sent in the chat completion request'),
+      })
+      .refine(({ enabled, url }) => !enabled || url.length > 0, {
+        error: 'Screenshot analysis URL is required when screenshot analysis is enabled',
+        path: ['url'],
       })
       .meta({ id: 'AdminConfigScreenshotAnalysisDto' }),
     templates: z
@@ -930,7 +936,7 @@ export const defaults = Object.freeze<SystemConfig>({
   },
   screenshotAnalysis: {
     enabled: false,
-    url: 'http://192.168.2.15:8080/v1',
+    url: '',
     apiKey: '',
     model: 'image-extraction',
   },

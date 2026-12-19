@@ -13,7 +13,10 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
-import { ScreenshotAnalysisRepository } from 'src/repositories/screenshot-analysis.repository.js';
+import {
+  ScreenshotAnalysisError,
+  ScreenshotAnalysisRepository,
+} from 'src/repositories/screenshot-analysis.repository.js';
 import { ScreenshotRepository } from 'src/repositories/screenshot.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -52,7 +55,7 @@ const analysis = (overrides: Record<string, unknown> = {}) =>
 beforeAll(async () => {
   defaultDatabase = await getKyselyDB();
   await new SystemMetadataRepository(defaultDatabase).set(SystemMetadataKey.SystemConfig, {
-    screenshotAnalysis: { enabled: true },
+    screenshotAnalysis: { enabled: true, url: 'http://router:8080/v1' },
   } as never);
 });
 
@@ -70,12 +73,21 @@ const analyse = async (
   { sut, ctx }: ReturnType<typeof setup>,
   assetId: string,
   content: string,
-  model: string | null = 'model-a',
+  { model = 'model-a', force = false }: { model?: string | null; force?: boolean } = {},
 ) => {
   ctx.getMock(StorageRepository).readFile.mockResolvedValue(Buffer.from('image'));
   ctx.getMock(ScreenshotAnalysisRepository).complete.mockResolvedValue({ content, model });
-  return sut.handleScreenshotAnalysis({ id: assetId });
+  return sut.handleScreenshotAnalysis({ id: assetId, force });
 };
+
+const getLinks = (ctx: ReturnType<typeof setup>['ctx'], assetId: string) =>
+  ctx.database
+    .selectFrom('screenshot_topic_asset')
+    .innerJoin('screenshot_topic', 'screenshot_topic.id', 'screenshot_topic_asset.topicId')
+    .select(['screenshot_topic.name', 'screenshot_topic_asset.source'])
+    .where('screenshot_topic_asset.assetId', '=', assetId)
+    .orderBy('screenshot_topic.name')
+    .execute();
 
 describe(ScreenshotService.name, () => {
   it('should save the analysis, create topics and record the job status', async () => {
@@ -141,31 +153,166 @@ describe(ScreenshotService.name, () => {
     ]);
   });
 
-  it('should keep state and user topics when re-analysing and drop empty ai topics', async () => {
+  it('should not re-run a finished analysis unless forced', async () => {
     const context = setup();
     const { sut, ctx } = context;
     const { user } = await ctx.newUser();
     const auth = factory.auth({ user });
     const asset = await newScreenshotAsset(ctx, user.id);
 
-    await analyse(context, asset.id, analysis({ topics: ['Old Topic'] }));
-    const userTopic = await sut.createTopic(auth, { name: 'Read Later', icon: '📚' });
-    const {
-      topics: [aiTopic],
-    } = await sut.get(auth, asset.id);
-    await sut.update(auth, asset.id, { topicIds: [aiTopic.id, userTopic.id], state: ScreenshotState.Later });
+    await analyse(context, asset.id, analysis());
+    await expect(analyse(context, asset.id, analysis({ title: 'Changed' }))).resolves.toBe(JobStatus.Skipped);
+    await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ title: 'A handy CLI' });
 
-    await analyse(context, asset.id, analysis({ topics: ['New Topic'], title: 'Updated title' }), 'model-b');
+    await expect(analyse(context, asset.id, analysis({ title: 'Changed' }), { force: true })).resolves.toBe(
+      JobStatus.Success,
+    );
+    await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ title: 'Changed' });
+  });
+
+  it('should replace only ai topic links when re-analysing and drop empty ai topics', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const asset = await newScreenshotAsset(ctx, user.id);
+    const other = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, asset.id, analysis({ topics: ['Old Topic', 'Recipes'] }));
+    await analyse(context, other.id, analysis({ topics: ['Cooking'] }));
+    const { topics } = await sut.getOverview(auth);
+    const cooking = topics.find(({ name }) => name === 'Cooking')!;
+    const recipes = topics.find(({ name }) => name === 'Recipes')!;
+    await sut.mergeTopics(auth, cooking.id, { ids: [recipes.id] });
+    await sut.updateAll(auth, { assetIds: [asset.id], state: ScreenshotState.Later });
+
+    await expect(getLinks(ctx, asset.id)).resolves.toEqual([
+      { name: 'Cooking', source: ScreenshotTopicSource.User },
+      { name: 'Old Topic', source: ScreenshotTopicSource.Ai },
+    ]);
+
+    await analyse(context, asset.id, analysis({ topics: ['New Topic'], title: 'Updated title' }), {
+      model: 'model-b',
+      force: true,
+    });
 
     const screenshot = await sut.get(auth, asset.id);
-    expect(screenshot.state).toBe(ScreenshotState.Later);
+    expect(screenshot).toMatchObject({ state: ScreenshotState.Later, title: 'Updated title', model: 'model-b' });
     expect(screenshot.reviewedAt).not.toBeNull();
-    expect(screenshot.title).toBe('Updated title');
-    expect(screenshot.model).toBe('model-b');
-    expect(screenshot.topics.map(({ name }) => name)).toEqual(['New Topic', 'Read Later']);
+    await expect(getLinks(ctx, asset.id)).resolves.toEqual([
+      { name: 'Cooking', source: ScreenshotTopicSource.User },
+      { name: 'New Topic', source: ScreenshotTopicSource.Ai },
+    ]);
 
-    const { topics } = await sut.getOverview(auth);
-    expect(topics.map(({ name }) => name).toSorted()).toEqual(['New Topic', 'Read Later']);
+    const overview = await sut.getOverview(auth);
+    expect(overview.topics.map(({ name }) => name).toSorted()).toEqual(['Cooking', 'New Topic']);
+  });
+
+  it('should leave topics untouched on re-analysis once the user edited them', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const asset = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, asset.id, analysis({ topics: ['Dev Tools', 'Productivity'] }));
+    const userTopic = await sut.createTopic(auth, { name: 'Read Later', icon: '📚' });
+    const { topics } = await sut.get(auth, asset.id);
+    const devTools = topics.find(({ name }) => name === 'Dev Tools')!;
+    await sut.update(auth, asset.id, { topicIds: [devTools.id, userTopic.id] });
+
+    await analyse(context, asset.id, analysis({ topics: ['Productivity', 'Other'] }), { force: true });
+
+    await expect(getLinks(ctx, asset.id)).resolves.toEqual([
+      { name: 'Dev Tools', source: ScreenshotTopicSource.User },
+      { name: 'Read Later', source: ScreenshotTopicSource.User },
+    ]);
+    const overview = await sut.getOverview(auth);
+    expect(overview.topics.map(({ name }) => name).toSorted()).toEqual(['Dev Tools', 'Read Later']);
+  });
+
+  it('should back off after three failures and reset on success', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const asset = await newScreenshotAsset(ctx, user.id);
+    const repository = ctx.get(ScreenshotRepository);
+    const stream = async () => {
+      const ids: string[] = [];
+      for await (const { id } of repository.streamAssetsForAnalysis(false)) {
+        ids.push(id);
+      }
+      return ids;
+    };
+    const failures = async () => {
+      const row = await ctx.database
+        .selectFrom('asset_job_status')
+        .select(['screenshotAnalysisFailures', 'screenshotAnalyzedAt'])
+        .where('assetId', '=', asset.id)
+        .executeTakeFirstOrThrow();
+      return row;
+    };
+
+    ctx.getMock(StorageRepository).readFile.mockResolvedValue(Buffer.from('image'));
+    ctx.getMock(ScreenshotAnalysisRepository).complete.mockRejectedValue(new ScreenshotAnalysisError('timeout'));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(stream()).resolves.toContain(asset.id);
+      await expect(sut.handleScreenshotAnalysis({ id: asset.id })).resolves.toBe(JobStatus.Failed);
+    }
+
+    await expect(failures()).resolves.toEqual({ screenshotAnalysisFailures: 3, screenshotAnalyzedAt: null });
+    await expect(stream()).resolves.not.toContain(asset.id);
+    await expect(sut.handleScreenshotAnalysis({ id: asset.id })).resolves.toBe(JobStatus.Skipped);
+
+    await expect(analyse(context, asset.id, analysis(), { force: true })).resolves.toBe(JobStatus.Success);
+    await expect(failures()).resolves.toEqual({
+      screenshotAnalysisFailures: 0,
+      screenshotAnalyzedAt: expect.any(Date),
+    });
+  });
+
+  it('should never analyse or stream locked images', async () => {
+    const { sut, ctx } = setup();
+    const { user } = await ctx.newUser();
+    const { asset: locked } = await ctx.newAsset({
+      ownerId: user.id,
+      originalFileName: 'Screenshot.png',
+      visibility: AssetVisibility.Locked,
+    });
+    await ctx.newAssetFile({ assetId: locked.id, type: AssetFileType.Preview, path: '/preview.jpeg' });
+
+    const streamed: string[] = [];
+    for await (const { id } of ctx.get(ScreenshotRepository).streamAssetsForAnalysis(true)) {
+      streamed.push(id);
+    }
+    expect(streamed).not.toContain(locked.id);
+
+    await expect(sut.handleScreenshotAnalysis({ id: locked.id, force: true, skipCandidateCheck: true })).resolves.toBe(
+      JobStatus.Skipped,
+    );
+    expect(ctx.getMock(ScreenshotAnalysisRepository).complete).not.toHaveBeenCalled();
+
+    const elevated = factory.auth({ user, session: { hasElevatedPermission: true } });
+    await expect(sut.analyze(elevated, locked.id)).rejects.toThrow(
+      'Only images on the timeline or in the archive can be analysed',
+    );
+  });
+
+  it('should reject a duplicate topic name with a bad request', async () => {
+    const { sut, ctx } = setup();
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+
+    await sut.createTopic(auth, { name: 'Cooking' });
+    const results = await Promise.allSettled([
+      sut.createTopic(auth, { name: 'Travel' }),
+      sut.createTopic(auth, { name: 'travel' }),
+    ]);
+
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+      reason: { message: 'A topic with that name already exists' },
+    });
   });
 
   it('should keep rows for images that are not screenshots but hide them', async () => {

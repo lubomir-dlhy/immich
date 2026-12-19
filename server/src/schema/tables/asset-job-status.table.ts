@@ -1,4 +1,4 @@
-import { Column, ForeignKeyColumn, Table, Timestamp } from '@immich/sql-tools';
+import { Column, ForeignKeyColumn, Table, Timestamp, type Generated } from '@immich/sql-tools';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
 @Table('asset_job_status')
@@ -23,4 +23,7 @@ export class AssetJobStatusTable {
 
   @Column({ type: 'timestamp with time zone', nullable: true })
   screenshotAnalyzedAt!: Timestamp | null;
+
+  @Column({ type: 'integer', default: 0 })
+  screenshotAnalysisFailures!: Generated<number>;
 }

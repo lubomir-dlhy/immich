@@ -288,7 +288,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
   },
   screenshotAnalysis: {
     enabled: false,
-    url: 'http://192.168.2.15:8080/v1',
+    url: '',
     apiKey: '',
     model: 'image-extraction',
   },
@@ -577,6 +577,26 @@ describe(SystemConfigService.name, () => {
       await expect(sut.getAdminConfig()).rejects.toThrow(
         'oauth.issuerUrl="accounts.google.com": Issuer URL must be an empty string or a valid URL',
       );
+    });
+
+    it('should reject enabling screenshot analysis without a URL', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ screenshotAnalysis: { enabled: true } }));
+
+      await expect(sut.getAdminConfig()).rejects.toThrow(
+        'Screenshot analysis URL is required when screenshot analysis is enabled',
+      );
+    });
+
+    it('should accept screenshot analysis with a URL', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(
+        JSON.stringify({ screenshotAnalysis: { enabled: true, url: 'http://router:8080/v1' } }),
+      );
+
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        screenshotAnalysis: { enabled: true, url: 'http://router:8080/v1', model: 'image-extraction' },
+      });
     });
 
     it('should reject invalid cron expressions', async () => {

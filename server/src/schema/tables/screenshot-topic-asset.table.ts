@@ -1,4 +1,5 @@
-import { ForeignKeyColumn, Table } from '@immich/sql-tools';
+import { Column, ForeignKeyColumn, Table, type Generated } from '@immich/sql-tools';
+import { ScreenshotTopicSource } from 'src/enum.js';
 import { ScreenshotTopicTable } from 'src/schema/tables/screenshot-topic.table.js';
 import { ScreenshotTable } from 'src/schema/tables/screenshot.table.js';
 
@@ -14,4 +15,7 @@ export class ScreenshotTopicAssetTable {
 
   @ForeignKeyColumn(() => ScreenshotTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', primary: true, index: true })
   assetId!: string;
+
+  @Column({ type: 'text', default: ScreenshotTopicSource.Ai })
+  source!: Generated<ScreenshotTopicSource>;
 }
