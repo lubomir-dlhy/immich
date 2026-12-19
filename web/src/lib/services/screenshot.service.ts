@@ -32,6 +32,8 @@ import {
 import type { MessageFormatter } from 'svelte-i18n';
 
 const undoTimeout = 6000;
+const latestStateChange = new Map<string, number>();
+let stateChangeCounter = 0;
 
 const getStateMessage = ($t: MessageFormatter, state: ScreenshotState) => {
   const messages: Record<ScreenshotState, string> = {
@@ -54,6 +56,8 @@ export const changeScreenshotState = async (
   }
 
   const previousState = screenshot.state;
+  const change = ++stateChangeCounter;
+  latestStateChange.set(screenshot.assetId, change);
   await executeMutation(setScreenshotStateMutation, [{ screenshot, state }], {
     onSuccess: () => {
       if (!undoable) {
@@ -67,6 +71,9 @@ export const changeScreenshotState = async (
             label: $t('undo'),
             onclick: () => {
               close();
+              if (latestStateChange.get(screenshot.assetId) !== change) {
+                return;
+              }
               void changeScreenshotState($t, { ...screenshot, state }, previousState, { undoable: false });
             },
           }),
