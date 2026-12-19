@@ -51,6 +51,8 @@ import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
+import { ScreenshotAnalysisRepository } from 'src/repositories/screenshot-analysis.repository.js';
+import { ScreenshotRepository } from 'src/repositories/screenshot.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { ServerInfoRepository } from 'src/repositories/server-info.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
@@ -125,6 +127,8 @@ export const BASE_SERVICE_DEPENDENCIES = [
   PasskeyRepository,
   PersonRepository,
   PetRepository,
+  ScreenshotAnalysisRepository,
+  ScreenshotRepository,
   PersonUserRepository,
   PluginRepository,
   ProcessRepository,
@@ -196,6 +200,8 @@ export class BaseService {
     protected passkeyRepository: PasskeyRepository,
     protected personRepository: PersonRepository,
     protected petRepository: PetRepository,
+    protected screenshotAnalysisRepository: ScreenshotAnalysisRepository,
+    protected screenshotRepository: ScreenshotRepository,
     protected personUserRepository: PersonUserRepository,
     protected pluginRepository: PluginRepository,
     protected processRepository: ProcessRepository,
@@ -276,6 +282,8 @@ export class BaseService {
       ctx.passkeyRepository,
       ctx.personRepository,
       ctx.petRepository,
+      ctx.screenshotAnalysisRepository,
+      ctx.screenshotRepository,
       ctx.personUserRepository,
       ctx.pluginRepository,
       ctx.processRepository,

@@ -64,6 +64,8 @@ import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceEvent, ResourceRepository } from 'src/repositories/resource.repository.js';
+import { ScreenshotAnalysisRepository } from 'src/repositories/screenshot-analysis.repository.js';
+import { ScreenshotRepository } from 'src/repositories/screenshot.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { ServerInfoRepository } from 'src/repositories/server-info.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
@@ -289,6 +291,8 @@ export type ServiceOverrides = {
   passkey: PasskeyRepository;
   person: PersonRepository;
   pet: PetRepository;
+  screenshot: ScreenshotRepository;
+  screenshotAnalysis: ScreenshotAnalysisRepository;
   personUser: PersonUserRepository;
   plugin: PluginRepository;
   process: ProcessRepository;
@@ -384,6 +388,8 @@ export const getMocks = () => {
     passkey: automock(PasskeyRepository),
     person: automock(PersonRepository, { strict: false }),
     pet: automock(PetRepository, { strict: false }),
+    screenshot: automock(ScreenshotRepository),
+    screenshotAnalysis: automock(ScreenshotAnalysisRepository),
     personUser: automock(PersonUserRepository, { strict: false }),
     plugin: automock(PluginRepository, { strict: true, args: [databaseMock, loggerMock] }),
     process: automock(ProcessRepository),
@@ -478,6 +484,8 @@ export const newTestService = <T extends BaseService>(
     overrides.passkey || (mocks.passkey as As<PasskeyRepository>),
     overrides.person || (mocks.person as As<PersonRepository>),
     overrides.pet || (mocks.pet as As<PetRepository>),
+    overrides.screenshotAnalysis || (mocks.screenshotAnalysis as As<ScreenshotAnalysisRepository>),
+    overrides.screenshot || (mocks.screenshot as As<ScreenshotRepository>),
     overrides.personUser || (mocks.personUser as As<PersonUserRepository>),
     overrides.plugin || (mocks.plugin as As<PluginRepository>),
     overrides.process || (mocks.process as As<ProcessRepository>),

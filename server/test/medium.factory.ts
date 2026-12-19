@@ -61,6 +61,8 @@ import { PersonUserRepository } from 'src/repositories/person-user.repository.js
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
+import { ScreenshotAnalysisRepository } from 'src/repositories/screenshot-analysis.repository.js';
+import { ScreenshotRepository } from 'src/repositories/screenshot.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkAssetRepository } from 'src/repositories/shared-link-asset.repository.js';
@@ -712,6 +714,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case PasskeyRepository:
     case PersonRepository:
     case PersonUserRepository:
+    case ScreenshotRepository:
     case SearchRepository:
     case SessionRepository:
     case SharedLinkRepository:
@@ -794,6 +797,8 @@ const newMockRepository = <T>(key: ClassConstructor<T>) => {
     case UserRepository:
     case VersionHistoryRepository:
     case TagRepository:
+    case ScreenshotAnalysisRepository:
+    case ScreenshotRepository:
     case WorkflowRepository: {
       return automock(key);
     }

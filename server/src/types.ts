@@ -415,6 +415,8 @@ export type JobItem =
 
   // OCR
   | { name: JobName.OcrQueueAll; data: IBaseJob }
+  | { name: JobName.ScreenshotAnalysisQueueAll; data: IBaseJob }
+  | { name: JobName.ScreenshotAnalysis; data: IEntityJob }
   | { name: JobName.Ocr; data: IEntityJob }
 
   // Workflow

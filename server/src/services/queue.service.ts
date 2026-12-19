@@ -272,6 +272,10 @@ export class QueueService extends BaseService {
         return this.jobRepository.queue({ name: JobName.OcrQueueAll, data: { force } });
       }
 
+      case QueueName.ScreenshotAnalysis: {
+        return this.jobRepository.queue({ name: JobName.ScreenshotAnalysisQueueAll, data: { force } });
+      }
+
       default: {
         throw new BadRequestException(`Invalid job name: ${name}`);
       }
@@ -327,6 +331,10 @@ export class QueueService extends BaseService {
 
     if (config.nightlyTasks.clusterNewPets) {
       jobs.push({ name: JobName.PetRecognitionQueueAll, data: { force: false, nightly: true } });
+    }
+
+    if (config.nightlyTasks.screenshotAnalysis && config.screenshotAnalysis.enabled) {
+      jobs.push({ name: JobName.ScreenshotAnalysisQueueAll, data: { force: false } });
     }
 
     await this.jobRepository.queueAll(jobs);

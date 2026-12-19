@@ -659,6 +659,26 @@ class TagAccess {
   }
 }
 
+class ScreenshotTopicAccess {
+  constructor(private db: Kysely<DB>) {}
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
+  @ChunkedSet({ paramIndex: 1 })
+  async checkOwnerAccess(userId: string, topicIds: Set<string>) {
+    if (topicIds.size === 0) {
+      return new Set<string>();
+    }
+
+    return this.db
+      .selectFrom('screenshot_topic')
+      .select('screenshot_topic.id')
+      .where('screenshot_topic.id', 'in', [...topicIds])
+      .where('screenshot_topic.ownerId', '=', userId)
+      .execute()
+      .then((topics) => new Set(topics.map((topic) => topic.id)));
+  }
+}
+
 class WorkflowAccess {
   constructor(private db: Kysely<DB>) {}
 
@@ -694,6 +714,7 @@ export class AccessRepository {
   person: PersonAccess;
   partner: PartnerAccess;
   passkey: PasskeyAccess;
+  screenshotTopic: ScreenshotTopicAccess;
   session: SessionAccess;
   stack: StackAccess;
   tag: TagAccess;
@@ -714,6 +735,7 @@ export class AccessRepository {
     this.person = new PersonAccess(db);
     this.partner = new PartnerAccess(db);
     this.passkey = new PasskeyAccess(db);
+    this.screenshotTopic = new ScreenshotTopicAccess(db);
     this.session = new SessionAccess(db);
     this.stack = new StackAccess(db);
     this.tag = new TagAccess(db);

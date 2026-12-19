@@ -27,7 +27,7 @@ describe(QueueService.name, () => {
     it('should update concurrency', () => {
       sut.onConfigUpdate({ newConfig: defaults, oldConfig: {} as SystemConfig });
 
-      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(21);
+      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(22);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(5, QueueName.FacialRecognition, 1);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(6, QueueName.PetDetection, 2);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(7, QueueName.PetRecognition, 1);
@@ -57,6 +57,16 @@ describe(QueueService.name, () => {
         { name: JobName.FacialRecognitionQueueAll, data: { force: false, nightly: true } },
         { name: JobName.PetRecognitionQueueAll, data: { force: false, nightly: true } },
       ]);
+    });
+
+    it('should queue screenshot analysis when it is enabled', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ screenshotAnalysis: { enabled: true } });
+
+      await sut.handleNightlyJobs();
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith(
+        expect.arrayContaining([{ name: JobName.ScreenshotAnalysisQueueAll, data: { force: false } }]),
+      );
     });
   });
 
@@ -90,6 +100,7 @@ describe(QueueService.name, () => {
         [QueueName.Workflow]: expected,
         [QueueName.IntegrityCheck]: expected,
         [QueueName.Editor]: expected,
+        [QueueName.ScreenshotAnalysis]: expected,
       });
     });
   });
@@ -297,6 +308,18 @@ describe(QueueService.name, () => {
       await sut.runCommandLegacy(QueueName.PetRecognition, { command: QueueCommand.Start, force: true });
 
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PetRecognitionQueueAll, data: { force: true } });
+    });
+
+    it('should handle a start screenshot analysis command', async () => {
+      mocks.job.isActive.mockResolvedValue(false);
+      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+
+      await sut.runCommandLegacy(QueueName.ScreenshotAnalysis, { command: QueueCommand.Start, force: false });
+
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.ScreenshotAnalysisQueueAll,
+        data: { force: false },
+      });
     });
 
     it('should handle a start backup database command', async () => {

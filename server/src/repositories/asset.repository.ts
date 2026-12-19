@@ -386,6 +386,7 @@ export class AssetRepository {
               petsRecognizedAt: eb.ref('excluded.petsRecognizedAt'),
               metadataExtractedAt: eb.ref('excluded.metadataExtractedAt'),
               ocrAt: eb.ref('excluded.ocrAt'),
+              screenshotAnalyzedAt: eb.ref('excluded.screenshotAnalyzedAt'),
             },
             values[0],
           ),

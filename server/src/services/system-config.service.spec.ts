@@ -52,6 +52,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     [QueueName.Workflow]: { concurrency: 5 },
     [QueueName.IntegrityCheck]: { concurrency: 1 },
     [QueueName.Editor]: { concurrency: 2 },
+    [QueueName.ScreenshotAnalysis]: { concurrency: 1 },
   },
   backup: {
     database: {
@@ -169,6 +170,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     databaseCleanup: true,
     clusterNewFaces: true,
     clusterNewPets: true,
+    screenshotAnalysis: true,
     missingThumbnails: true,
     generateMemories: true,
     syncQuotaUsage: true,
@@ -283,6 +285,12 @@ const updatedConfig = Object.freeze<SystemConfig>({
       password: '',
       timeout: 20,
     },
+  },
+  screenshotAnalysis: {
+    enabled: false,
+    url: 'http://192.168.2.15:8080/v1',
+    apiKey: '',
+    model: 'image-extraction',
   },
   templates: {
     email: {

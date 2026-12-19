@@ -81,6 +81,9 @@ import { PetSearchTable } from 'src/schema/tables/pet-search.table.js';
 import { PetTable } from 'src/schema/tables/pet.table.js';
 import { PluginMethodTable } from 'src/schema/tables/plugin-method.table.js';
 import { PluginTable } from 'src/schema/tables/plugin.table.js';
+import { ScreenshotTopicAssetTable } from 'src/schema/tables/screenshot-topic-asset.table.js';
+import { ScreenshotTopicTable } from 'src/schema/tables/screenshot-topic.table.js';
+import { ScreenshotTable } from 'src/schema/tables/screenshot.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
@@ -156,6 +159,9 @@ export class ImmichDatabase {
     PersonAuditTable,
     PetTable,
     PetSearchTable,
+    ScreenshotTable,
+    ScreenshotTopicTable,
+    ScreenshotTopicAssetTable,
     PersonUserTable,
     PersonGroupTable,
     PersonGroupAuditTable,
@@ -296,6 +302,10 @@ export interface DB {
   asset_pet: AssetPetTable;
   asset_pet_identity: AssetPetIdentityTable;
   pet_search: PetSearchTable;
+
+  screenshot: ScreenshotTable;
+  screenshot_topic: ScreenshotTopicTable;
+  screenshot_topic_asset: ScreenshotTopicAssetTable;
 
   session: SessionTable;
   session_sync_checkpoint: SessionSyncCheckpointTable;

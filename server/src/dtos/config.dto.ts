@@ -238,6 +238,7 @@ const AdminConfigSchemaWithVisibility = z
         workflow: AdminConfigJobSettingsSchema,
         editor: AdminConfigJobSettingsSchema,
         integrityCheck: AdminConfigJobSettingsSchema,
+        screenshotAnalysis: AdminConfigJobSettingsSchema,
       })
       .meta({ id: 'AdminConfigJobDto' }),
     logging: z
@@ -447,6 +448,7 @@ const AdminConfigSchemaWithVisibility = z
         missingThumbnails: configBool.describe('Missing thumbnails'),
         clusterNewFaces: configBool.describe('Cluster new faces'),
         clusterNewPets: configBool.describe('Cluster new pets'),
+        screenshotAnalysis: configBool.describe('Analyse new screenshots'),
         generateMemories: configBool.describe('Generate memories'),
         syncQuotaUsage: configBool.describe('Sync quota usage'),
         removeStaleUploads: configBool.describe('Remove stale uploads'),
@@ -473,6 +475,14 @@ const AdminConfigSchemaWithVisibility = z
     notifications: z
       .object({ smtp: AdminConfigSmtpSchema, apprise: AdminConfigAppriseSchema })
       .meta({ id: 'AdminConfigNotificationsDto' }),
+    screenshotAnalysis: z
+      .object({
+        enabled: configBool.describe('Whether screenshot analysis is enabled').meta({ visibility: User }),
+        url: z.url().describe('Base URL of the OpenAI-compatible API, including the version path (for example /v1)'),
+        apiKey: z.string().describe('Bearer token sent to the API'),
+        model: z.string().min(1).describe('Vision model name sent in the chat completion request'),
+      })
+      .meta({ id: 'AdminConfigScreenshotAnalysisDto' }),
     templates: z
       .object({
         email: z
@@ -783,6 +793,7 @@ export const defaults = Object.freeze<SystemConfig>({
     workflow: { concurrency: 5 },
     editor: { concurrency: 2 },
     integrityCheck: { concurrency: 1 },
+    screenshotAnalysis: { concurrency: 1 },
   },
   logging: {
     enabled: true,
@@ -914,7 +925,14 @@ export const defaults = Object.freeze<SystemConfig>({
     missingThumbnails: true,
     clusterNewFaces: true,
     clusterNewPets: true,
+    screenshotAnalysis: true,
     removeStaleUploads: true,
+  },
+  screenshotAnalysis: {
+    enabled: false,
+    url: 'http://192.168.2.15:8080/v1',
+    apiKey: '',
+    model: 'image-extraction',
   },
   trash: {
     enabled: true,

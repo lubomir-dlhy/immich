@@ -199,6 +199,8 @@ export const endpointTags: Record<ApiTag, string> = {
     'A plugin is an installed module that makes filters and actions available for the workflow feature.',
   [ApiTag.Queues]:
     'Queues and background jobs are used for processing tasks asynchronously. Queues can be paused and resumed as needed.',
+  [ApiTag.Screenshots]:
+    'Screenshots saved in the library are analysed by a vision language model, grouped into topics, and triaged in an inbox so they can be revisited later.',
   [ApiTag.Search]:
     'Endpoints related to searching assets via text, smart search, optical character recognition (OCR), and other filters like person, album, and other metadata. Search endpoints usually support pagination and sorting.',
   [ApiTag.Server]:
