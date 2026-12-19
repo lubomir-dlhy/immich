@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ghcr.io/immich-app/immich-server:v3.4.2
+ARG BASE_IMAGE=ghcr.io/immich-app/immich-server:v4.0.0
 
 FROM ${BASE_IMAGE}
 
