@@ -12,6 +12,7 @@
     mdiBackupRestore,
     mdiBellOutline,
     mdiBookshelf,
+    mdiCellphoneScreenshot,
     mdiClockOutline,
     mdiDatabaseOutline,
     mdiFileCheckOutline,
@@ -45,6 +46,7 @@
   import NewVersionCheckSettings from './NewVersionCheckSettings.svelte';
   import NightlyTasksSettings from './NightlyTasksSettings.svelte';
   import NotificationSettings from './NotificationSettings.svelte';
+  import ScreenshotAnalysisSettings from './ScreenshotAnalysisSettings.svelte';
   import ServerSettings from './ServerSettings.svelte';
   import ThemeSettings from './ThemeSettings.svelte';
   import TrashSettings from './TrashSettings.svelte';
@@ -149,6 +151,13 @@
       subtitle: $t('admin.notification_settings_description'),
       key: 'notifications',
       icon: mdiBellOutline,
+    },
+    {
+      component: ScreenshotAnalysisSettings,
+      title: $t('admin.screenshot_analysis'),
+      subtitle: $t('admin.screenshot_analysis_settings_description'),
+      key: 'screenshot-analysis',
+      icon: mdiCellphoneScreenshot,
     },
     {
       component: ServerSettings,

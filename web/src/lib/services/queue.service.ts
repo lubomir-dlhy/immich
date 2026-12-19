@@ -7,6 +7,7 @@ import type { HeaderButtonActionItem } from '#lib/types.ts';
 import { QueueCommand, QueueName, type QueueResponseDto } from '@immich/sdk';
 import { modalManager, toastManager, type ActionItem, type IconLike } from '@immich/ui';
 import {
+  mdiCellphoneScreenshot,
   mdiClose,
   mdiCog,
   mdiContentDuplicate,
@@ -166,6 +167,11 @@ export const asQueueItem = ($t: MessageFormatter, queue: { name: QueueName }): Q
       icon: mdiPaw,
       title: $t('admin.machine_learning_pet_recognition'),
       subtitle: $t('admin.pet_recognition_job_description'),
+    },
+    [QueueName.ScreenshotAnalysis]: {
+      icon: mdiCellphoneScreenshot,
+      title: $t('admin.screenshot_analysis'),
+      subtitle: $t('admin.screenshot_analysis_job_description'),
     },
     [QueueName.Ocr]: {
       icon: mdiOcr,

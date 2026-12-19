@@ -64,6 +64,7 @@ export enum OpenQueryParam {
   NOTIFICATIONS = 'notifications',
   PURCHASE_SETTINGS = 'user-purchase-settings',
   SHARING = 'sharing',
+  SCREENSHOT_ANALYSIS = 'screenshot-analysis',
 }
 
 export const maximumLengthSearchPeople = 100;
