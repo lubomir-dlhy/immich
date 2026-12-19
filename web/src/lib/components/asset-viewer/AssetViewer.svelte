@@ -1,27 +1,32 @@
 <script lang="ts">
   import { focusTrap } from '#lib/actions/focus-trap.ts';
-  import { shortcuts } from '#lib/actions/shortcut.ts';
   import OnEvents from '#lib/components/OnEvents.svelte';
   import AssetViewerNavBar from '#lib/components/asset-viewer/AssetViewerNavBar.svelte';
   import { preloadManager } from '#lib/components/asset-viewer/PreloadManager.svelte.ts';
   import NextAssetAction from '#lib/components/asset-viewer/actions/NextAssetAction.svelte';
   import PreviousAssetAction from '#lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
-  import type { Action, OnAction, PreAction } from '#lib/components/asset-viewer/actions/action.ts';
-  import { AssetAction, ProjectionType } from '#lib/constants.ts';
-  import { activityManager } from '#lib/managers/activity-manager.svelte.ts';
+  import { ProjectionType } from '#lib/constants.ts';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { EditToolType, editManager } from '#lib/managers/edit/edit-manager.svelte.ts';
-  import { eventManager } from '#lib/managers/event-manager.svelte.ts';
   import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
+  import {
+    createActivityMutation,
+    deleteActivityMutation,
+    getActivityStatisticsQuery,
+    getMyLikeQuery,
+  } from '#lib/queries/activity.query.ts';
+  import { getAssetInfoQuery, getAssetOcrQuery } from '#lib/queries/asset.query.ts';
+  import { createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
+  import { getFacesQuery } from '#lib/queries/face.query.ts';
+  import { QueryKeys } from '#lib/queries/query-keys.ts';
+  import { getStackQuery } from '#lib/queries/stack.query.ts';
   import { getAssetActions } from '#lib/services/asset.service.ts';
-  import { faceManager } from '#lib/stores/face.svelte.ts';
   import { ocrManager } from '#lib/stores/ocr.svelte.ts';
   import { petManager } from '#lib/stores/pet.svelte.ts';
   import { alwaysLoadOriginalVideo } from '#lib/stores/preferences.store.ts';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
   import { getSharedLink, handlePromiseError } from '#lib/utils.ts';
-  import type { OnUndoDelete } from '#lib/utils/actions.ts';
   import { navigateToAsset } from '#lib/utils/asset-utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { InvocationTracker } from '#lib/utils/invocationTracker.ts';
@@ -30,14 +35,14 @@
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import {
     AssetTypeEnum,
-    getAssetInfo,
-    getStack,
+    ReactionType,
     type AlbumResponseDto,
     type AssetResponseDto,
     type PersonResponseDto,
     type StackResponseDto,
   } from '@immich/sdk';
-  import { CommandPaletteDefaultProvider } from '@immich/ui';
+  import { CommandPaletteDefaultProvider, shortcuts } from '@immich/ui';
+  import { type MutationMeta } from '@tanstack/svelte-query';
   import { onDestroy, onMount, untrack } from 'svelte';
   import type { SwipeCustomEvent } from 'svelte-gestures';
   import { t } from 'svelte-i18n';
@@ -52,7 +57,7 @@
   import PhotoViewer from './PhotoViewer.svelte';
   import SlideshowBar from './SlideshowBar.svelte';
   import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
-  import VideoViewer from './VideoWrapperViewer.svelte';
+  import VideoWrapperViewer from './VideoWrapperViewer.svelte';
   import EditorPanel from './editor/EditorPanel.svelte';
   import CropArea from './editor/transform-tool/CropArea.svelte';
 
@@ -70,9 +75,6 @@
     album?: AlbumResponseDto;
     person?: PersonResponseDto;
     onAssetChange?: (asset: AssetResponseDto) => void;
-    preAction?: PreAction;
-    onAction?: OnAction;
-    onUndoDelete?: OnUndoDelete;
     onClose?: (assetId: string) => void;
     onRandom?: () => Promise<{ id: string } | undefined>;
   }
@@ -85,9 +87,6 @@
     album,
     person,
     onAssetChange,
-    preAction,
-    onAction,
-    onUndoDelete,
     onClose,
     onRandom,
   }: Props = $props();
@@ -104,12 +103,34 @@
   const stackSelectedThumbnailSize = 65;
 
   let previewStackedAsset: AssetResponseDto | undefined = $state();
-  let stack: StackResponseDto | undefined = $state();
 
   const asset = $derived(previewStackedAsset ?? cursor.current);
+  let deletedStackId = $state<string>();
+  const currentStackId = $derived(withStacked && !authManager.isSharedLink ? cursor.current.stack?.id : undefined);
+  const stackId = $derived(currentStackId === deletedStackId ? undefined : currentStackId);
+  const activityParams = $derived({ albumId: album?.id ?? '', assetId: asset.id });
+  const isActivityEnabled = $derived(!!album && isShared && authManager.authenticated);
+  let sharedLink = getSharedLink();
+  const queries = {
+    stack: createQuery(() => ({ ...getStackQuery(stackId ?? ''), enabled: !!stackId })),
+    activityStatistics: createQuery(() => ({
+      ...getActivityStatisticsQuery(activityParams),
+      enabled: isActivityEnabled,
+    })),
+    myLike: createQuery(() => ({ ...getMyLikeQuery(activityParams), enabled: isActivityEnabled })),
+    ocr: createQuery(() => ({ ...getAssetOcrQuery(asset.id), enabled: !sharedLink })),
+    faces: createQuery(() => ({ ...getFacesQuery(asset.id), enabled: !sharedLink })),
+  };
+  const stack = $derived(
+    queries.stack.data?.assets.some(({ id }) => id === cursor.current.id) ? queries.stack.data : undefined,
+  );
+  const commentCount = $derived(queries.activityStatistics.data?.comments ?? 0);
+  const likeCount = $derived(queries.activityStatistics.data?.likes ?? 0);
+  const myLike = $derived(queries.myLike.data ?? null);
+  const ocrData = $derived(queries.ocr.data ?? []);
+  const assetFaces = $derived(queries.faces.data ?? []);
   const nextAsset = $derived(cursor.nextAsset);
   const previousAsset = $derived(cursor.previousAsset);
-  let sharedLink = getSharedLink();
   let fullscreenElement = $state<Element>();
 
   let isPlayingOriginalVideo = $state($alwaysLoadOriginalVideo);
@@ -119,35 +140,34 @@
     isPlayingOriginalVideo = value;
   };
 
-  const refreshStack = async () => {
-    if (authManager.isSharedLink || !withStacked) {
-      return;
-    }
-
-    if (asset.stack) {
-      stack = await getStack({ id: asset.stack.id });
-    }
-
-    if (!stack?.assets.some(({ id }) => id === asset.id)) {
-      stack = undefined;
-    }
-  };
-
   const handleFavorite = async () => {
     if (!album || !album.isActivityEnabled) {
       return;
     }
 
-    try {
-      await activityManager.toggleLike();
-    } catch (error) {
-      handleError(error, $t('errors.unable_to_change_favorite'));
-    }
+    const meta: MutationMeta = { error: { toast: 'errors.unable_to_change_favorite' } };
+    await (myLike
+      ? executeMutation(() => deleteActivityMutation(meta), [{ id: myLike.id }])
+      : executeMutation(
+          () => createActivityMutation(meta),
+          [{ activityCreateDto: { ...activityParams, type: ReactionType.Like } }],
+        ));
   };
 
   const onAssetUpdate = (updatedAsset: AssetResponseDto) => {
-    if (asset.id === updatedAsset.id) {
-      cursor = { ...cursor, current: updatedAsset };
+    if (asset.id !== updatedAsset.id) {
+      return;
+    }
+
+    cursor = { ...cursor, current: updatedAsset };
+    if (assetViewerManager.asset?.id === updatedAsset.id) {
+      assetViewerManager.setAsset(updatedAsset);
+    }
+  };
+
+  const onAssetsRestore = (assetIds: string[]) => {
+    if (assetIds.includes(asset.id)) {
+      onAssetUpdate({ ...asset, isTrashed: false });
     }
   };
 
@@ -160,30 +180,27 @@
     await navigate({ targetRoute: 'current', assetId: restoredAsset.id });
   };
 
-  const onStackCreate = (createdStack: StackResponseDto) => {
-    if (createdStack.assets.map((a) => a.id).includes(asset.id)) {
-      stack = createdStack;
+  const onStackDelete = ({ id }: { id: string }) => {
+    deletedStackId = id;
+    closeViewer();
+  };
+
+  const onStackUpdate = ({ id, assets }: StackResponseDto) => {
+    if (stackId === id && assets.every((stackedAsset) => stackedAsset.id !== cursor.current.id)) {
+      showStackedAsset(assets[0]);
     }
   };
 
-  const onStackUpdate = (updatedStack: StackResponseDto) => {
-    if (stack?.id !== updatedStack.id) {
-      return;
-    }
-
-    stack = updatedStack;
-    if (!stack.assets.map((a) => a.id).includes(asset.id)) {
-      // current asset was removed from stack, go to primary
-      cursor.current = stack.assets[0];
-    }
+  const showStackedAsset = (stackedAsset: AssetResponseDto) => {
+    cursor = { ...cursor, current: { ...stackedAsset, stack: cursor.current.stack } };
   };
 
-  const onPersonThumbnailReady = async ({ id: personId }: { id: string }) => {
+  const onPersonThumbnailReady = ({ id: personId }: { id: string }) => {
     if (person && person.id !== personId) {
       return;
     }
-    faceManager.clear();
-    await faceManager.getAssetFaces(asset.id);
+
+    return queryClient.invalidateQueries({ queryKey: QueryKeys.faces({ id: asset.id }) });
   };
 
   onMount(() => {
@@ -214,7 +231,6 @@
   });
 
   onDestroy(() => {
-    activityManager.reset();
     assetViewerManager.resetPanelState();
     syncAssetViewerOpenClass(false);
     preloadManager.destroy();
@@ -226,7 +242,7 @@
 
   const closeEditor = async () => {
     if (editManager.hasAppliedEdits) {
-      const refreshedAsset = await getAssetInfo({ id: asset.id });
+      const refreshedAsset = await queryClient.query(getAssetInfoQuery({ id: asset.id }));
       onAssetChange?.(refreshedAsset);
       assetViewerManager.setAsset(refreshedAsset);
     }
@@ -300,7 +316,7 @@
     if (nextIndex < 0 || nextIndex >= stack.assets.length) {
       return;
     }
-    cursor.current = stack.assets[nextIndex];
+    showStackedAsset(stack.assets[nextIndex]);
   };
 
   /** Slide show mode */
@@ -347,43 +363,11 @@
     previewStackedAsset = isMouseOver ? stackedAsset : undefined;
   };
 
-  const handlePreAction = (action: Action) => {
-    preAction?.(action);
-  };
-
-  const handleAction = (action: Action) => {
-    switch (action.type) {
-      case AssetAction.DELETE:
-      case AssetAction.TRASH: {
-        eventManager.emit('AssetsDelete', [asset.id]);
-        break;
-      }
-      case AssetAction.RATING: {
-        cursor.current = {
-          ...asset,
-          exifInfo: {
-            ...asset.exifInfo,
-            rating: action.rating,
-          },
-        };
-        break;
-      }
-      // no default
-    }
-
-    onAction?.(action);
-  };
-
   let isFullScreen = $derived(!!fullscreenElement);
 
   $effect(() => {
-    if (album && !album.isActivityEnabled && activityManager.commentCount === 0) {
+    if (album && !album.isActivityEnabled && commentCount === 0) {
       assetViewerManager.closeActivityPanel();
-    }
-  });
-  $effect(() => {
-    if (album && isShared && asset.id) {
-      handlePromiseError(activityManager.init(album.id, asset.id));
     }
   });
 
@@ -393,26 +377,17 @@
     }
   };
 
-  const refresh = async () => {
-    await refreshStack();
+  $effect(() => {
+    void asset;
     ocrManager.clear();
-    faceManager.clear();
-    petManager.clear();
-    if (!sharedLink) {
-      if (previewStackedAsset) {
-        await ocrManager.getAssetOcr(previewStackedAsset.id);
-        await faceManager.getAssetFaces(previewStackedAsset.id);
-      }
-      await ocrManager.getAssetOcr(asset.id);
-      await faceManager.getAssetFaces(asset.id);
-    }
-    await petManager.getAssetPets(previewStackedAsset?.id ?? asset.id);
-  };
+  });
 
   $effect(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    asset;
-    untrack(() => handlePromiseError(refresh()));
+    const id = previewStackedAsset?.id ?? asset.id;
+    untrack(() => {
+      petManager.clear();
+      handlePromiseError(petManager.getAssetPets(id));
+    });
   });
 
   let lastCursor = $state<AssetCursor>();
@@ -456,14 +431,14 @@
   const showActivityStatus = $derived(
     $slideshowState === SlideshowState.None &&
       isShared &&
-      ((album && album.isActivityEnabled) || activityManager.commentCount > 0) &&
-      !activityManager.isLoading,
+      ((album && album.isActivityEnabled) || commentCount > 0) &&
+      !queries.activityStatistics.isLoading,
   );
   const showOcrButton = $derived(
     $slideshowState === SlideshowState.None &&
       asset.type === AssetTypeEnum.Image &&
       !assetViewerManager.isShowEditor &&
-      ocrManager.hasOcrData,
+      ocrData.length > 0,
   );
   const { Tag, TagPeople } = $derived(getAssetActions($t, asset));
   const showDetailPanel = $derived(
@@ -493,38 +468,35 @@
 <CommandPaletteDefaultProvider name={$t('assets')} actions={[Tag, TagPeople]} />
 <OnEvents
   {onAssetUpdate}
+  {onAssetsRestore}
   {onAssetsUndoArchive}
-  {onStackCreate}
-  onStackDelete={() => closeViewer()}
+  {onStackDelete}
   {onStackUpdate}
   {onPersonThumbnailReady}
 />
 
 <svelte:document
   bind:fullscreenElement
-  use:shortcuts={[
+  {@attach shortcuts([
     { shortcut: { key: 'ArrowUp' }, onShortcut: () => navigateStack('previous') },
     { shortcut: { key: 'ArrowDown' }, onShortcut: () => navigateStack('next') },
-  ]}
+  ])}
 ></svelte:document>
 
 <section
   id="immich-asset-viewer"
   class="fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[64px_1fr] overflow-hidden bg-black"
-  use:focusTrap
+  {@attach focusTrap()}
   bind:this={assetViewerHtmlElement}
 >
   <!-- Top navigation bar -->
   {#if $slideshowState === SlideshowState.None && !assetViewerManager.isShowEditor}
-    <div class="col-span-4 col-start-1 row-span-1 row-start-1 transition-transform">
+    <div class="pointer-events-none col-span-4 col-start-1 row-span-1 row-start-1 transition-transform">
       <AssetViewerNavBar
         {asset}
         {album}
         {person}
         {stack}
-        preAction={handlePreAction}
-        onAction={handleAction}
-        {onUndoDelete}
         onClose={onClose ? () => onClose(stack?.primaryAssetId ?? asset.id) : undefined}
         {isPlayingOriginalVideo}
         {setPlayOriginalVideo}
@@ -554,7 +526,7 @@
   <!-- Asset Viewer -->
   <div data-testid="viewer-content" class="relative z-[-1] col-span-4 col-start-1 row-span-full row-start-1">
     {#if viewerKind === 'StackVideoViewer'}
-      <VideoViewer
+      <VideoWrapperViewer
         asset={previewStackedAsset!}
         cacheKey={previewStackedAsset!.thumbhash}
         projectionType={previewStackedAsset!.exifInfo?.projectionType}
@@ -567,7 +539,7 @@
         playOriginalVideo={isPlayingOriginalVideo}
       />
     {:else if viewerKind === 'LiveVideoViewer'}
-      <VideoViewer
+      <VideoWrapperViewer
         {asset}
         assetId={asset.livePhotoVideoId!}
         cacheKey={asset.thumbhash}
@@ -579,13 +551,13 @@
         playOriginalVideo={isPlayingOriginalVideo}
       />
     {:else if viewerKind === 'ImagePanaramaViewer'}
-      <ImagePanoramaViewer {asset} />
+      <ImagePanoramaViewer {asset} {ocrData} />
     {:else if viewerKind === 'CropArea'}
       <CropArea {asset} />
     {:else if viewerKind === 'PhotoViewer'}
-      <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} {onSwipe} />
+      <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} {ocrData} {assetFaces} {onSwipe} />
     {:else if viewerKind === 'VideoViewer'}
-      <VideoViewer
+      <VideoWrapperViewer
         {asset}
         cacheKey={asset.thumbhash}
         projectionType={asset.exifInfo?.projectionType}
@@ -604,9 +576,9 @@
       <div class="absolute inset-e-0 bottom-0 me-8 mb-20">
         <ActivityStatus
           disabled={!album?.isActivityEnabled}
-          isLiked={activityManager.isLiked}
-          numberOfComments={activityManager.commentCount}
-          numberOfLikes={activityManager.likeCount}
+          isLiked={myLike}
+          numberOfComments={commentCount}
+          numberOfLikes={likeCount}
           onFavorite={handleFavorite}
         />
       </div>
@@ -640,7 +612,7 @@
       translate="yes"
     >
       {#if showDetailPanel}
-        <DetailPanel {asset} currentAlbum={album} />
+        <DetailPanel {asset} {assetFaces} currentAlbum={album} />
       {:else if assetViewerManager.isShowEditor}
         <EditorPanel {asset} onClose={closeEditor} />
       {/if}
@@ -660,7 +632,7 @@
               brokenAssetClass="text-xs"
               asset={toTimelineAsset(stackedAsset)}
               onClick={() => {
-                cursor.current = stackedAsset;
+                showStackedAsset(stackedAsset);
                 previewStackedAsset = undefined;
               }}
               onMouseEvent={({ isMouseOver }) => handleStackedAssetMouseEvent(isMouseOver, stackedAsset)}
