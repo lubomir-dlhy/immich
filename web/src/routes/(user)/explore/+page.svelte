@@ -3,20 +3,23 @@
   import PersonIndicator from '#lib/components/faces-page/PersonIndicator.svelte';
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import MemoryCard from '#lib/components/memories/MemoryCard.svelte';
+  import ScreenshotReviewCard from '#lib/components/screenshots/ScreenshotReviewCard.svelte';
   import EmptyPlaceholder from '#lib/components/shared-components/EmptyPlaceholder.svelte';
   import SingleGridRow from '#lib/components/shared-components/SingleGridRow.svelte';
   import Portal from '#lib/elements/Portal.svelte';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { getAssetInfoQuery } from '#lib/queries/asset.query.ts';
-  import { createPreloadedQuery, queryClient } from '#lib/queries/client.ts';
+  import { createPreloadedQuery, createQuery, queryClient } from '#lib/queries/client.ts';
+  import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { getAllPeopleQuery } from '#lib/queries/person.query.ts';
+  import { getScreenshotsForReviewQuery, screenshotReviewCount } from '#lib/queries/screenshot.query.ts';
   import { getExploreDataQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetMediaUrl, getPeopleThumbnailUrl, memoryLaneTitle } from '#lib/utils.ts';
   import { getAltText } from '#lib/utils/thumbnail-util.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
-  import { AssetMediaSize } from '@immich/sdk';
+  import { AssetMediaSize, ScreenshotState } from '@immich/sdk';
   import { Icon, ImageCarousel } from '@immich/ui';
   import { mdiPaw } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -31,7 +34,17 @@
   const queries = {
     explore: createPreloadedQuery(getExploreDataQuery),
     people: createPreloadedQuery(() => getAllPeopleQuery({ withHidden: false })),
+    config: createPreloadedQuery(getUserConfigQuery),
   };
+  const screenshotsQuery = createQuery(() => ({
+    ...getScreenshotsForReviewQuery(screenshotReviewCount),
+    enabled: queries.config.data.screenshotAnalysis.enabled,
+  }));
+  const screenshotsToRevisit = $derived(
+    (screenshotsQuery.data ?? []).filter(
+      ({ state }) => state === ScreenshotState.Inbox || state === ScreenshotState.Later,
+    ),
+  );
   const explore = $derived(queries.explore.data);
 
   const getFieldItems = (field: string) => {
@@ -153,6 +166,26 @@
         {/snippet}
       </SingleGridRow>
     </div>
+  {/if}
+
+  {#if screenshotsToRevisit.length > 0}
+    <section class="mt-2 mb-6" aria-labelledby="explore-screenshots-heading" data-testid="explore-screenshots">
+      <div class="flex justify-between">
+        <h2 id="explore-screenshots-heading" class="mb-4 font-medium dark:text-immich-dark-fg">{$t('to_revisit')}</h2>
+        <a
+          href={Route.screenshots()}
+          class="pe-4 text-sm font-medium hover:text-immich-primary dark:text-immich-dark-fg dark:hover:text-immich-dark-primary"
+          draggable="false"
+        >
+          {$t('view_all')}
+        </a>
+      </div>
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+        {#each screenshotsToRevisit as screenshot (screenshot.assetId)}
+          <ScreenshotReviewCard {screenshot} onOpen={onViewAsset} />
+        {/each}
+      </div>
+    </section>
   {/if}
 
   {#if places.length > 0}

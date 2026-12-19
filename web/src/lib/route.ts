@@ -1,5 +1,12 @@
 import { OpenQueryParam, type SharedLinkTab } from '#lib/constants.ts';
-import { IntegrityReport, QueueName, getBaseUrl, type MetadataSearchDto, type SmartSearchDto } from '@immich/sdk';
+import {
+  IntegrityReport,
+  QueueName,
+  getBaseUrl,
+  type MetadataSearchDto,
+  type ScreenshotState,
+  type SmartSearchDto,
+} from '@immich/sdk';
 import { omitBy } from 'lodash-es';
 
 const asQueueSlug = (name: QueueName) => {
@@ -102,6 +109,10 @@ export const Route = {
   trash: () => '/trash',
   viewTrashedAsset: ({ id }: { id: string }) => `/trash/photos/${id}`,
   recentlyAdded: () => '/recently-added',
+
+  // screenshots
+  screenshots: (params?: { state?: ScreenshotState; topic?: string; q?: string }) =>
+    '/screenshots' + asQueryString(params),
 
   // search
   search: (dto?: MetadataSearchDto | SmartSearchDto) => {

@@ -313,6 +313,12 @@ export const createHandlers = (data: MockData): Handlers => {
     getFaces: ({ params }) => ({ json: data.getFaces(params.id) }),
     getAssetPets: () => ({ json: [] }),
     getPets: () => ({ json: [] }),
+    getScreenshotOverview: () => ({
+      json: { enabled: false, counts: { inbox: 0, later: 0, done: 0, archived: 0, total: 0 }, topics: [] },
+    }),
+    searchScreenshots: () => ({ json: { items: [], hasNextPage: false } }),
+    getScreenshotsForReview: () => ({ json: [] }),
+    getScreenshot: () => notFound,
     deleteFace: ({ params }) => (data.deleteFace(params.id) ? { status: 204 } : notFound),
     reassignFacesById: ({ params, body }) => {
       const person = data.reassignFace(body.id, params.id);
