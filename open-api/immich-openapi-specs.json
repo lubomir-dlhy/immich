@@ -22945,7 +22945,6 @@
           },
           "url": {
             "description": "Base URL of the OpenAI-compatible API, including the version path (for example /v1)",
-            "format": "uri",
             "type": "string"
           }
         },

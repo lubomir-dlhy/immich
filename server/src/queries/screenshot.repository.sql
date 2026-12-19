@@ -11,6 +11,8 @@ select
   "asset_exif"."make",
   "asset_exif"."model",
   "asset_exif"."description",
+  "asset_job_status"."screenshotAnalyzedAt",
+  "asset_job_status"."screenshotAnalysisFailures",
   (
     select
       "asset_file"."path"
@@ -24,6 +26,7 @@ select
 from
   "asset"
   left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+  left join "asset_job_status" on "asset_job_status"."assetId" = "asset"."id"
 where
   "asset"."id" = $1
 
@@ -35,7 +38,30 @@ from
 where
   "asset"."type" = $1
   and "asset"."deletedAt" is null
-  and "asset"."visibility" != $2
+  and "asset"."visibility" in ($2, $3)
+
+-- ScreenshotRepository.markAnalyzed
+insert into
+  "asset_job_status" (
+    "assetId",
+    "screenshotAnalyzedAt",
+    "screenshotAnalysisFailures"
+  )
+values
+  ($1, $2, $3)
+on conflict ("assetId") do update
+set
+  "screenshotAnalyzedAt" = $4,
+  "screenshotAnalysisFailures" = $5
+
+-- ScreenshotRepository.recordFailure
+insert into
+  "asset_job_status" ("assetId", "screenshotAnalysisFailures")
+values
+  ($1, $2)
+on conflict ("assetId") do update
+set
+  "screenshotAnalysisFailures" = "asset_job_status"."screenshotAnalysisFailures" + 1
 
 -- ScreenshotRepository.getTopicNames
 select
