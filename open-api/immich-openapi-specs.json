@@ -13097,6 +13097,675 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/screenshots": {
+      "get": {
+        "description": "Retrieve analysed screenshots of the current user, newest first, filtered by state, topic and text.",
+        "operationId": "searchScreenshots",
+        "parameters": [
+          {
+            "description": "Page number",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Text to search in titles, summaries, tags and topics",
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of items per page",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Filter by state; omitted means inbox and later",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenshotState"
+            }
+          },
+          {
+            "description": "Filter by topic ID",
+            "in": "query",
+            "name": "topicId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Search screenshots",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.read",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Set the triage state of multiple screenshots at once.",
+        "operationId": "updateScreenshots",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenshotBulkUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Update the state of screenshots",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/overview": {
+      "get": {
+        "description": "Retrieve whether screenshot analysis is enabled, the number of screenshots per state and all topics.",
+        "operationId": "getScreenshotOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotOverviewResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the screenshot overview",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/review": {
+      "get": {
+        "description": "Retrieve a daily changing selection of screenshots saved for later or still in the inbox that are older than two days.",
+        "operationId": "getScreenshotsForReview",
+        "parameters": [
+          {
+            "description": "Number of screenshots to return",
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "default": 6,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScreenshotResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get screenshots to revisit",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/topics": {
+      "post": {
+        "description": "Create a topic that screenshots can be assigned to.",
+        "operationId": "createScreenshotTopic",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenshotTopicCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotTopicResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Create a screenshot topic",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshotTopic.create",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/topics/{id}": {
+      "delete": {
+        "description": "Delete a topic. Screenshots in the topic are kept.",
+        "operationId": "deleteScreenshotTopic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Delete a screenshot topic",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshotTopic.delete",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Rename a topic or change its icon.",
+        "operationId": "updateScreenshotTopic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenshotTopicUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotTopicResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Update a screenshot topic",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshotTopic.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/topics/{id}/merge": {
+      "post": {
+        "description": "Move the screenshots of the given topics into this topic and delete the given topics.",
+        "operationId": "mergeScreenshotTopics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenshotTopicMergeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotTopicResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Merge screenshot topics",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshotTopic.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/{assetId}": {
+      "get": {
+        "description": "Retrieve the screenshot analysis of an asset. Responds with 404 when the asset is not a screenshot.",
+        "operationId": "getScreenshot",
+        "parameters": [
+          {
+            "description": "Asset ID",
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get a screenshot",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.read",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Change the triage state of a screenshot or replace its topics.",
+        "operationId": "updateScreenshot",
+        "parameters": [
+          {
+            "description": "Asset ID",
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenshotUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenshotResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Update a screenshot",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/{assetId}/analyze": {
+      "post": {
+        "description": "Queue screenshot analysis for an image, skipping the cheap screenshot detection.",
+        "operationId": "analyzeScreenshot",
+        "parameters": [
+          {
+            "description": "Asset ID",
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Analyse an asset as a screenshot",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.update",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/search/cities": {
       "get": {
         "description": "Retrieve a list of assets with each asset belonging to a different city. This endpoint is used on the places pages to show a single thumbnail for each city the user has assets in.",
@@ -20818,6 +21487,10 @@
       "name": "Queues"
     },
     {
+      "description": "Screenshots saved in the library are analysed by a vision language model, grouped into topics, and triaged in an inbox so they can be revisited later.",
+      "name": "Screenshots"
+    },
+    {
       "description": "Endpoints related to searching assets via text, smart search, optical character recognition (OCR), and other filters like person, album, and other metadata. Search endpoints usually support pagination and sorting.",
       "name": "Search"
     },
@@ -21159,6 +21832,9 @@
           "reverseGeocoding": {
             "$ref": "#/components/schemas/AdminConfigReverseGeocodingDto"
           },
+          "screenshotAnalysis": {
+            "$ref": "#/components/schemas/AdminConfigScreenshotAnalysisDto"
+          },
           "server": {
             "$ref": "#/components/schemas/AdminConfigServerDto"
           },
@@ -21199,6 +21875,7 @@
           "passkey",
           "passwordLogin",
           "reverseGeocoding",
+          "screenshotAnalysis",
           "server",
           "storageTemplate",
           "templates",
@@ -21684,6 +22361,9 @@
           "petDetection": {
             "$ref": "#/components/schemas/AdminConfigJobSettingsDto"
           },
+          "screenshotAnalysis": {
+            "$ref": "#/components/schemas/AdminConfigJobSettingsDto"
+          },
           "search": {
             "$ref": "#/components/schemas/AdminConfigJobSettingsDto"
           },
@@ -21714,6 +22394,7 @@
           "notifications",
           "ocr",
           "petDetection",
+          "screenshotAnalysis",
           "search",
           "sidecar",
           "smartSearch",
@@ -21943,6 +22624,10 @@
             "description": "Remove stale uploads",
             "type": "boolean"
           },
+          "screenshotAnalysis": {
+            "description": "Analyse new screenshots",
+            "type": "boolean"
+          },
           "startTime": {
             "description": "Start time (HH:MM)",
             "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
@@ -21960,6 +22645,7 @@
           "generateMemories",
           "missingThumbnails",
           "removeStaleUploads",
+          "screenshotAnalysis",
           "startTime",
           "syncQuotaUsage"
         ],
@@ -22239,6 +22925,35 @@
         },
         "required": [
           "enabled"
+        ],
+        "type": "object"
+      },
+      "AdminConfigScreenshotAnalysisDto": {
+        "properties": {
+          "apiKey": {
+            "description": "Bearer token sent to the API",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether screenshot analysis is enabled",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "Vision model name sent in the chat completion request",
+            "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "description": "Base URL of the OpenAI-compatible API, including the version path (for example /v1)",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "apiKey",
+          "enabled",
+          "model",
+          "url"
         ],
         "type": "object"
       },
@@ -26031,6 +26746,8 @@
           "VersionCheck",
           "OcrQueueAll",
           "Ocr",
+          "ScreenshotAnalysisQueueAll",
+          "ScreenshotAnalysis",
           "WorkflowAssetTrigger",
           "IntegrityUntrackedFilesQueueAll",
           "IntegrityUntrackedFiles",
@@ -28771,6 +29488,11 @@
           "plugin.read",
           "plugin.update",
           "plugin.delete",
+          "screenshot.read",
+          "screenshot.update",
+          "screenshotTopic.create",
+          "screenshotTopic.update",
+          "screenshotTopic.delete",
           "server.about",
           "server.apkLinks",
           "server.storage",
@@ -30295,7 +31017,8 @@
           "ocr",
           "workflow",
           "integrityCheck",
-          "editor"
+          "editor",
+          "screenshotAnalysis"
         ],
         "type": "string"
       },
@@ -30469,6 +31192,9 @@
           "petRecognition": {
             "$ref": "#/components/schemas/QueueResponseLegacyDto"
           },
+          "screenshotAnalysis": {
+            "$ref": "#/components/schemas/QueueResponseLegacyDto"
+          },
           "search": {
             "$ref": "#/components/schemas/QueueResponseLegacyDto"
           },
@@ -30506,6 +31232,7 @@
           "ocr",
           "petDetection",
           "petRecognition",
+          "screenshotAnalysis",
           "search",
           "sidecar",
           "smartSearch",
@@ -31346,6 +32073,459 @@
         "required": [
           "angle"
         ],
+        "type": "object"
+      },
+      "ScreenshotAssetDto": {
+        "properties": {
+          "fileCreatedAt": {
+            "description": "File creation date",
+            "format": "date-time",
+            "type": "string"
+          },
+          "height": {
+            "description": "Height in pixels",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "originalFileName": {
+            "description": "Original file name",
+            "type": "string"
+          },
+          "thumbhash": {
+            "description": "Base64 encoded thumbhash",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Width in pixels",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fileCreatedAt",
+          "height",
+          "originalFileName",
+          "thumbhash",
+          "width"
+        ],
+        "type": "object"
+      },
+      "ScreenshotBulkUpdateDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Asset IDs",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScreenshotState"
+          }
+        },
+        "required": [
+          "assetIds",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ScreenshotCountsDto": {
+        "properties": {
+          "archived": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "done": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "inbox": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "later": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archived",
+          "done",
+          "inbox",
+          "later",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ScreenshotKind": {
+        "description": "Kind of content shown in the screenshot",
+        "enum": [
+          "social_post",
+          "article",
+          "chat",
+          "code",
+          "product",
+          "place",
+          "recipe",
+          "video",
+          "document",
+          "quote",
+          "tool",
+          "other"
+        ],
+        "type": "string"
+      },
+      "ScreenshotListResponseDto": {
+        "properties": {
+          "hasNextPage": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenshotResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hasNextPage",
+          "items"
+        ],
+        "type": "object"
+      },
+      "ScreenshotOverviewResponseDto": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ScreenshotCountsDto"
+          },
+          "enabled": {
+            "description": "Whether screenshot analysis is enabled",
+            "type": "boolean"
+          },
+          "topics": {
+            "description": "Topics sorted by count",
+            "items": {
+              "$ref": "#/components/schemas/ScreenshotTopicResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts",
+          "enabled",
+          "topics"
+        ],
+        "type": "object"
+      },
+      "ScreenshotResponseDto": {
+        "properties": {
+          "analyzedAt": {
+            "description": "Analysis date",
+            "format": "date-time",
+            "type": "string"
+          },
+          "asset": {
+            "$ref": "#/components/schemas/ScreenshotAssetDto"
+          },
+          "assetId": {
+            "description": "Asset ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "confidence": {
+            "description": "Classification confidence between 0 and 1",
+            "format": "double",
+            "type": "number"
+          },
+          "isScreenshot": {
+            "description": "Whether the analysis classified the image as a screenshot",
+            "type": "boolean"
+          },
+          "keyPoints": {
+            "description": "Key points",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScreenshotKind"
+          },
+          "language": {
+            "description": "ISO 639-1 language code of the content",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "description": "URLs or domains visible in the screenshot",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "model": {
+            "description": "Model that produced the analysis",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedAt": {
+            "description": "Date of the last state change",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScreenshotState"
+          },
+          "summary": {
+            "description": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "description": "Tags",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title",
+            "type": "string"
+          },
+          "topics": {
+            "description": "Topics",
+            "items": {
+              "$ref": "#/components/schemas/ScreenshotTopicSummaryDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "analyzedAt",
+          "asset",
+          "assetId",
+          "confidence",
+          "isScreenshot",
+          "keyPoints",
+          "kind",
+          "language",
+          "links",
+          "model",
+          "reviewedAt",
+          "state",
+          "summary",
+          "tags",
+          "title",
+          "topics"
+        ],
+        "type": "object"
+      },
+      "ScreenshotState": {
+        "description": "Screenshot triage state",
+        "enum": [
+          "inbox",
+          "later",
+          "done",
+          "archived"
+        ],
+        "type": "string"
+      },
+      "ScreenshotTopicCreateDto": {
+        "properties": {
+          "icon": {
+            "description": "Topic icon (a single emoji)",
+            "maxLength": 16,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "Topic name",
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ScreenshotTopicMergeDto": {
+        "properties": {
+          "ids": {
+            "description": "IDs of the topics to merge into this topic",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "ScreenshotTopicResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Number of screenshots in the topic",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "coverAssetIds": {
+            "description": "Up to three newest asset IDs in the topic",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "icon": {
+            "description": "Topic icon (a single emoji)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Topic ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "inboxCount": {
+            "description": "Number of screenshots in the topic that are in the inbox",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Topic name",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ScreenshotTopicSource"
+          }
+        },
+        "required": [
+          "count",
+          "coverAssetIds",
+          "icon",
+          "id",
+          "inboxCount",
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ScreenshotTopicSource": {
+        "description": "Whether the topic was created by the analysis or by the user",
+        "enum": [
+          "ai",
+          "user"
+        ],
+        "type": "string"
+      },
+      "ScreenshotTopicSummaryDto": {
+        "properties": {
+          "icon": {
+            "description": "Topic icon (a single emoji)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Topic ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Topic name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "icon",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ScreenshotTopicUpdateDto": {
+        "properties": {
+          "icon": {
+            "description": "Topic icon (a single emoji)",
+            "maxLength": 16,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Topic name",
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ScreenshotUpdateDto": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ScreenshotState"
+          },
+          "topicIds": {
+            "description": "Topic IDs that replace the current topics",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "SearchAssetResponseDto": {
@@ -37997,6 +39177,9 @@
           "reverseGeocoding": {
             "$ref": "#/components/schemas/UserConfigReverseGeocodingDto"
           },
+          "screenshotAnalysis": {
+            "$ref": "#/components/schemas/UserConfigScreenshotAnalysisDto"
+          },
           "server": {
             "$ref": "#/components/schemas/UserConfigServerDto"
           },
@@ -38017,6 +39200,7 @@
           "passkey",
           "passwordLogin",
           "reverseGeocoding",
+          "screenshotAnalysis",
           "server",
           "trash",
           "user"
@@ -38288,6 +39472,18 @@
         "properties": {
           "enabled": {
             "description": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "UserConfigScreenshotAnalysisDto": {
+        "properties": {
+          "enabled": {
+            "description": "Whether screenshot analysis is enabled",
             "type": "boolean"
           }
         },

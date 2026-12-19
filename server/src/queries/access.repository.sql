@@ -329,6 +329,15 @@ where
   "passkey"."id" in ($1)
   and "passkey"."userId" = $2
 
+-- AccessRepository.screenshotTopic.checkOwnerAccess
+select
+  "screenshot_topic"."id"
+from
+  "screenshot_topic"
+where
+  "screenshot_topic"."id" in ($1)
+  and "screenshot_topic"."ownerId" = $2
+
 -- AccessRepository.session.checkOwnerAccess
 select
   "session"."id"

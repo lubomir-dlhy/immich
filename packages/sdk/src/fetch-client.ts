@@ -176,6 +176,7 @@ export type AdminConfigJobDto = {
     notifications: AdminConfigJobSettingsDto;
     ocr: AdminConfigJobSettingsDto;
     petDetection: AdminConfigJobSettingsDto;
+    screenshotAnalysis: AdminConfigJobSettingsDto;
     search: AdminConfigJobSettingsDto;
     sidecar: AdminConfigJobSettingsDto;
     smartSearch: AdminConfigJobSettingsDto;
@@ -303,6 +304,8 @@ export type AdminConfigNightlyTasksDto = {
     missingThumbnails: boolean;
     /** Remove stale uploads */
     removeStaleUploads: boolean;
+    /** Analyse new screenshots */
+    screenshotAnalysis: boolean;
     /** Start time (HH:MM) */
     startTime: string;
     /** Sync quota usage */
@@ -410,6 +413,16 @@ export type AdminConfigReverseGeocodingDto = {
     /** Enabled */
     enabled: boolean;
 };
+export type AdminConfigScreenshotAnalysisDto = {
+    /** Bearer token sent to the API */
+    apiKey: string;
+    /** Whether screenshot analysis is enabled */
+    enabled: boolean;
+    /** Vision model name sent in the chat completion request */
+    model: string;
+    /** Base URL of the OpenAI-compatible API, including the version path (for example /v1) */
+    url: string;
+};
 export type AdminConfigServerDto = {
     /** External domain */
     externalDomain: string;
@@ -481,6 +494,7 @@ export type AdminConfigDto = {
     passkey: AdminConfigPasskeyDto;
     passwordLogin: AdminConfigPasswordLoginDto;
     reverseGeocoding: AdminConfigReverseGeocodingDto;
+    screenshotAnalysis: AdminConfigScreenshotAnalysisDto;
     server: AdminConfigServerDto;
     storageTemplate: AdminConfigStorageTemplateDto;
     templates: AdminConfigTemplatesDto;
@@ -1798,6 +1812,10 @@ export type UserConfigReverseGeocodingDto = {
     /** Enabled */
     enabled: boolean;
 };
+export type UserConfigScreenshotAnalysisDto = {
+    /** Whether screenshot analysis is enabled */
+    enabled: boolean;
+};
 export type UserConfigServerDto = {
     /** External domain */
     externalDomain: string;
@@ -1826,6 +1844,7 @@ export type UserConfigDto = {
     passkey: UserConfigPasskeyDto;
     passwordLogin: UserConfigPasswordLoginDto;
     reverseGeocoding: UserConfigReverseGeocodingDto;
+    screenshotAnalysis: UserConfigScreenshotAnalysisDto;
     server: UserConfigServerDto;
     trash: UserConfigTrashDto;
     user: UserConfigUserDto;
@@ -1964,6 +1983,7 @@ export type QueuesResponseLegacyDto = {
     ocr: QueueResponseLegacyDto;
     petDetection: QueueResponseLegacyDto;
     petRecognition: QueueResponseLegacyDto;
+    screenshotAnalysis: QueueResponseLegacyDto;
     search: QueueResponseLegacyDto;
     sidecar: QueueResponseLegacyDto;
     smartSearch: QueueResponseLegacyDto;
@@ -2593,6 +2613,116 @@ export type QueueJobResponseDto = {
     name: JobName;
     /** Job creation timestamp */
     timestamp: number;
+};
+export type ScreenshotAssetDto = {
+    /** File creation date */
+    fileCreatedAt: string;
+    /** Height in pixels */
+    height: number | null;
+    /** Original file name */
+    originalFileName: string;
+    /** Base64 encoded thumbhash */
+    thumbhash: string | null;
+    /** Width in pixels */
+    width: number | null;
+};
+export type ScreenshotTopicSummaryDto = {
+    /** Topic icon (a single emoji) */
+    icon: string | null;
+    /** Topic ID */
+    id: string;
+    /** Topic name */
+    name: string;
+};
+export type ScreenshotResponseDto = {
+    /** Analysis date */
+    analyzedAt: string;
+    asset: ScreenshotAssetDto;
+    /** Asset ID */
+    assetId: string;
+    /** Classification confidence between 0 and 1 */
+    confidence: number;
+    /** Whether the analysis classified the image as a screenshot */
+    isScreenshot: boolean;
+    /** Key points */
+    keyPoints: string[];
+    kind: ScreenshotKind;
+    /** ISO 639-1 language code of the content */
+    language: string | null;
+    /** URLs or domains visible in the screenshot */
+    links: string[];
+    /** Model that produced the analysis */
+    model: string | null;
+    /** Date of the last state change */
+    reviewedAt: string | null;
+    state: ScreenshotState;
+    /** Summary */
+    summary: string;
+    /** Tags */
+    tags: string[];
+    /** Title */
+    title: string;
+    /** Topics */
+    topics: ScreenshotTopicSummaryDto[];
+};
+export type ScreenshotListResponseDto = {
+    hasNextPage: boolean;
+    items: ScreenshotResponseDto[];
+};
+export type ScreenshotBulkUpdateDto = {
+    /** Asset IDs */
+    assetIds: string[];
+    state: ScreenshotState;
+};
+export type ScreenshotCountsDto = {
+    archived: number;
+    done: number;
+    inbox: number;
+    later: number;
+    total: number;
+};
+export type ScreenshotTopicResponseDto = {
+    /** Number of screenshots in the topic */
+    count: number;
+    /** Up to three newest asset IDs in the topic */
+    coverAssetIds: string[];
+    /** Topic icon (a single emoji) */
+    icon: string | null;
+    /** Topic ID */
+    id: string;
+    /** Number of screenshots in the topic that are in the inbox */
+    inboxCount: number;
+    /** Topic name */
+    name: string;
+    source: ScreenshotTopicSource;
+};
+export type ScreenshotOverviewResponseDto = {
+    counts: ScreenshotCountsDto;
+    /** Whether screenshot analysis is enabled */
+    enabled: boolean;
+    /** Topics sorted by count */
+    topics: ScreenshotTopicResponseDto[];
+};
+export type ScreenshotTopicCreateDto = {
+    /** Topic icon (a single emoji) */
+    icon?: string;
+    /** Topic name */
+    name: string;
+};
+export type ScreenshotTopicUpdateDto = {
+    /** Topic icon (a single emoji) */
+    icon?: string | null;
+    /** Topic name */
+    name?: string;
+};
+export type ScreenshotTopicMergeDto = {
+    /** IDs of the topics to merge into this topic */
+    ids: string[];
+};
+export type ScreenshotUpdateDto = {
+    state?: ScreenshotState;
+    /** Topic IDs that replace the current topics */
+    topicIds?: string[];
 };
 export type SearchExploreItem = {
     data: AssetResponseDto;
@@ -7339,6 +7469,165 @@ export function getQueueJobs({ name, status }: {
     }));
 }
 /**
+ * Search screenshots
+ */
+export function searchScreenshots({ page, query, size, state, topicId }: {
+    page?: number;
+    query?: string;
+    size?: number;
+    state?: ScreenshotState;
+    topicId?: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotListResponseDto;
+    }>(`/screenshots${QS.query(QS.explode({
+        page,
+        query,
+        size,
+        state,
+        topicId
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Update the state of screenshots
+ */
+export function updateScreenshots({ screenshotBulkUpdateDto }: {
+    screenshotBulkUpdateDto: ScreenshotBulkUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/screenshots", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: screenshotBulkUpdateDto
+    })));
+}
+/**
+ * Get the screenshot overview
+ */
+export function getScreenshotOverview(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotOverviewResponseDto;
+    }>("/screenshots/overview", {
+        ...opts
+    }));
+}
+/**
+ * Get screenshots to revisit
+ */
+export function getScreenshotsForReview({ count }: {
+    count?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotResponseDto[];
+    }>(`/screenshots/review${QS.query(QS.explode({
+        count
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Create a screenshot topic
+ */
+export function createScreenshotTopic({ screenshotTopicCreateDto }: {
+    screenshotTopicCreateDto: ScreenshotTopicCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: ScreenshotTopicResponseDto;
+    }>("/screenshots/topics", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: screenshotTopicCreateDto
+    })));
+}
+/**
+ * Delete a screenshot topic
+ */
+export function deleteScreenshotTopic({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/screenshots/topics/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Update a screenshot topic
+ */
+export function updateScreenshotTopic({ id, screenshotTopicUpdateDto }: {
+    id: string;
+    screenshotTopicUpdateDto: ScreenshotTopicUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotTopicResponseDto;
+    }>(`/screenshots/topics/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: screenshotTopicUpdateDto
+    })));
+}
+/**
+ * Merge screenshot topics
+ */
+export function mergeScreenshotTopics({ id, screenshotTopicMergeDto }: {
+    id: string;
+    screenshotTopicMergeDto: ScreenshotTopicMergeDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotTopicResponseDto;
+    }>(`/screenshots/topics/${encodeURIComponent(id)}/merge`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: screenshotTopicMergeDto
+    })));
+}
+/**
+ * Get a screenshot
+ */
+export function getScreenshot({ assetId }: {
+    assetId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotResponseDto;
+    }>(`/screenshots/${encodeURIComponent(assetId)}`, {
+        ...opts
+    }));
+}
+/**
+ * Update a screenshot
+ */
+export function updateScreenshot({ assetId, screenshotUpdateDto }: {
+    assetId: string;
+    screenshotUpdateDto: ScreenshotUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ScreenshotResponseDto;
+    }>(`/screenshots/${encodeURIComponent(assetId)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: screenshotUpdateDto
+    })));
+}
+/**
+ * Analyse an asset as a screenshot
+ */
+export function analyzeScreenshot({ assetId }: {
+    assetId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/screenshots/${encodeURIComponent(assetId)}/analyze`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Retrieve assets by city
  */
 export function getAssetsByCity(opts?: Oazapfts.RequestOpts) {
@@ -9231,6 +9520,11 @@ export enum Permission {
     PluginRead = "plugin.read",
     PluginUpdate = "plugin.update",
     PluginDelete = "plugin.delete",
+    ScreenshotRead = "screenshot.read",
+    ScreenshotUpdate = "screenshot.update",
+    ScreenshotTopicCreate = "screenshotTopic.create",
+    ScreenshotTopicUpdate = "screenshotTopic.update",
+    ScreenshotTopicDelete = "screenshotTopic.delete",
     ServerAbout = "server.about",
     ServerApkLinks = "server.apkLinks",
     ServerStorage = "server.storage",
@@ -9392,7 +9686,8 @@ export enum QueueName {
     Ocr = "ocr",
     Workflow = "workflow",
     IntegrityCheck = "integrityCheck",
-    Editor = "editor"
+    Editor = "editor",
+    ScreenshotAnalysis = "screenshotAnalysis"
 }
 export enum QueueCommand {
     Start = "start",
@@ -9521,6 +9816,8 @@ export enum JobName {
     VersionCheck = "VersionCheck",
     OcrQueueAll = "OcrQueueAll",
     Ocr = "Ocr",
+    ScreenshotAnalysisQueueAll = "ScreenshotAnalysisQueueAll",
+    ScreenshotAnalysis = "ScreenshotAnalysis",
     WorkflowAssetTrigger = "WorkflowAssetTrigger",
     IntegrityUntrackedFilesQueueAll = "IntegrityUntrackedFilesQueueAll",
     IntegrityUntrackedFiles = "IntegrityUntrackedFiles",
@@ -9532,6 +9829,30 @@ export enum JobName {
     IntegrityChecksumFilesRefresh = "IntegrityChecksumFilesRefresh",
     IntegrityDeleteReportType = "IntegrityDeleteReportType",
     IntegrityDeleteReports = "IntegrityDeleteReports"
+}
+export enum ScreenshotState {
+    Inbox = "inbox",
+    Later = "later",
+    Done = "done",
+    Archived = "archived"
+}
+export enum ScreenshotKind {
+    SocialPost = "social_post",
+    Article = "article",
+    Chat = "chat",
+    Code = "code",
+    Product = "product",
+    Place = "place",
+    Recipe = "recipe",
+    Video = "video",
+    Document = "document",
+    Quote = "quote",
+    Tool = "tool",
+    Other = "other"
+}
+export enum ScreenshotTopicSource {
+    Ai = "ai",
+    User = "user"
 }
 export enum SearchOrderField {
     FileCreatedAt = "fileCreatedAt",
