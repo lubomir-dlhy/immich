@@ -1,15 +1,19 @@
+import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { asMutation, queryClient } from '#lib/queries/client.ts';
 import { QueryKeys } from '#lib/queries/query-keys.ts';
 import { patchScreenshotData, updateScreenshotCacheEntry } from '#lib/utils/screenshot-utils.ts';
 import {
   analyzeScreenshot,
   createScreenshotTopic,
+  deleteAssets,
   deleteScreenshotTopic,
   getScreenshot,
   getScreenshotOverview,
   getScreenshotsForReview,
   isHttpError,
   mergeScreenshotTopics,
+  removeScreenshot,
+  restoreAssets,
   searchScreenshots,
   updateScreenshot,
   updateScreenshotTopic,
@@ -135,4 +139,28 @@ export const deleteScreenshotTopicMutation = () =>
       success: { toast: 'screenshot_topic_deleted' },
       error: { toast: 'errors.unable_to_delete_screenshot_topic' },
     },
+  });
+
+export const removeScreenshotMutation = () =>
+  asMutation(removeScreenshot, {
+    onSuccess: invalidateScreenshots,
+    meta: {
+      success: { toast: 'screenshot_removed' },
+      error: { toast: 'errors.unable_to_remove_screenshot' },
+    },
+  });
+
+export const trashScreenshotMutation = () =>
+  asMutation(deleteAssets, {
+    onSuccess: (_, [{ assetBulkDeleteDto }]) => {
+      eventManager.emit('AssetsDelete', assetBulkDeleteDto.ids);
+      return invalidateScreenshots();
+    },
+    meta: { error: { toast: 'errors.unable_to_delete_assets' } },
+  });
+
+export const restoreTrashedScreenshotMutation = () =>
+  asMutation(restoreAssets, {
+    onSuccess: invalidateScreenshots,
+    meta: { error: { toast: 'errors.unable_to_restore_assets' } },
   });

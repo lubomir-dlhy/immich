@@ -157,6 +157,19 @@ export class ScreenshotController {
     return this.service.update(auth, assetId, dto);
   }
 
+  @Delete(':assetId')
+  @Authenticated({ permission: Permission.ScreenshotUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Remove a screenshot',
+    description:
+      'Remove an asset from the screenshots without deleting it. It stays out of later analysis runs until it is analysed again on request.',
+    history: history(),
+  })
+  removeScreenshot(@Auth() auth: AuthDto, @Param() { assetId }: ScreenshotAssetParamDto): Promise<void> {
+    return this.service.remove(auth, assetId);
+  }
+
   @Post(':assetId/analyze')
   @Authenticated({ permission: Permission.ScreenshotUpdate })
   @HttpCode(HttpStatus.NO_CONTENT)

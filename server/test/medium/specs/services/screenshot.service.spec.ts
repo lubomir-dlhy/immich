@@ -231,6 +231,30 @@ describe(ScreenshotService.name, () => {
     expect(overview.topics.map(({ name }) => name).toSorted()).toEqual(['Dev Tools', 'Read Later']);
   });
 
+  it('should remove a screenshot until it is analysed again on request', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const asset = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, asset.id, analysis());
+    await sut.remove(auth, asset.id);
+
+    await expect(sut.get(auth, asset.id)).rejects.toThrow('Screenshot not found');
+    await expect(getLinks(ctx, asset.id)).resolves.toEqual([]);
+    await expect(sut.getOverview(auth)).resolves.toMatchObject({ topics: [] });
+
+    await expect(analyse(context, asset.id, analysis(), { force: true })).resolves.toBe(JobStatus.Skipped);
+    await expect(sut.get(auth, asset.id)).rejects.toThrow('Screenshot not found');
+
+    ctx.getMock(ScreenshotAnalysisRepository).complete.mockResolvedValue({ content: analysis(), model: 'model-a' });
+    await expect(sut.handleScreenshotAnalysis({ id: asset.id, force: true, skipCandidateCheck: true })).resolves.toBe(
+      JobStatus.Success,
+    );
+    await expect(sut.get(auth, asset.id)).resolves.toMatchObject({ title: 'A handy CLI' });
+  });
+
   it('should back off after three failures and reset on success', async () => {
     const context = setup();
     const { sut, ctx } = context;

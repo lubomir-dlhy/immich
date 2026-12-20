@@ -13,6 +13,7 @@ select
   "asset_exif"."description",
   "asset_job_status"."screenshotAnalyzedAt",
   "asset_job_status"."screenshotAnalysisFailures",
+  "screenshot"."removedAt" as "screenshotRemovedAt",
   (
     select
       "asset_file"."path"
@@ -27,6 +28,7 @@ from
   "asset"
   left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
   left join "asset_job_status" on "asset_job_status"."assetId" = "asset"."id"
+  left join "screenshot" on "screenshot"."assetId" = "asset"."id"
 where
   "asset"."id" = $1
 

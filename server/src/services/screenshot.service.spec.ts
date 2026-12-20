@@ -35,6 +35,7 @@ const analysisAsset = (overrides: Record<string, unknown>) => ({
   previewFile: '/data/thumbs/user-1/asset-1-preview.jpeg',
   screenshotAnalyzedAt: null,
   screenshotAnalysisFailures: 0,
+  screenshotRemovedAt: null,
   ...overrides,
 });
 
@@ -282,6 +283,19 @@ describe(ScreenshotService.name, () => {
       expect(mocks.screenshot.markAnalyzed).toHaveBeenCalledWith('asset-1');
     });
 
+    it('should skip removed screenshots unless analysed on request', async () => {
+      mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ screenshotRemovedAt: new Date() }));
+      mocks.screenshotAnalysis.complete.mockResolvedValue({ content: JSON.stringify(validResponse), model: null });
+
+      await expect(sut.handleScreenshotAnalysis({ id: 'asset-1', force: true })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.screenshotAnalysis.complete).not.toHaveBeenCalled();
+
+      await expect(
+        sut.handleScreenshotAnalysis({ id: 'asset-1', force: true, skipCandidateCheck: true }),
+      ).resolves.toBe(JobStatus.Success);
+      expect(mocks.screenshotAnalysis.complete).toHaveBeenCalledTimes(1);
+    });
+
     it('should mark non-candidates as processed without calling the model', async () => {
       mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({ make: 'Canon', model: 'EOS R6' }));
 
@@ -522,6 +536,32 @@ describe(ScreenshotService.name, () => {
 
       expect(mocks.screenshot.setTopics).toHaveBeenCalledWith(auth.user.id, 'asset-1', [topicId]);
       expect(mocks.screenshot.updateState).toHaveBeenCalledWith(auth.user.id, ['asset-1'], ScreenshotState.Later);
+    });
+  });
+
+  describe('remove', () => {
+    it('should remove a screenshot of the owner', async () => {
+      const auth = factory.auth();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.screenshot.get.mockResolvedValue(screenshotRow());
+      mocks.screenshot.remove.mockResolvedValue();
+
+      await sut.remove(auth, 'asset-1');
+
+      expect(mocks.screenshot.remove).toHaveBeenCalledWith(auth.user.id, 'asset-1');
+    });
+
+    it('should reject assets that are not screenshots', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
+      mocks.screenshot.get.mockResolvedValue(void 0);
+
+      await expect(sut.remove(factory.auth(), 'asset-1')).rejects.toBeInstanceOf(NotFoundException);
+      expect(mocks.screenshot.remove).not.toHaveBeenCalled();
+    });
+
+    it('should reject assets of other users', async () => {
+      await expect(sut.remove(factory.auth(), 'asset-1')).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.screenshot.remove).not.toHaveBeenCalled();
     });
   });
 

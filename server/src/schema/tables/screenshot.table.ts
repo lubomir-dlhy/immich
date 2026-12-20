@@ -68,6 +68,9 @@ export class ScreenshotTable {
   @Column({ type: 'timestamp with time zone', nullable: true })
   topicsEditedAt!: Timestamp | null;
 
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  removedAt!: Timestamp | null;
+
   @CreateDateColumn()
   createdAt!: Generated<Timestamp>;
 

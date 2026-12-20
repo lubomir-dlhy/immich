@@ -1,3 +1,4 @@
+import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
 import ScreenshotTopicEditModal from '#lib/modals/ScreenshotTopicEditModal.svelte';
 import ScreenshotTopicMergeModal from '#lib/modals/ScreenshotTopicMergeModal.svelte';
 import ScreenshotTopicsModal from '#lib/modals/ScreenshotTopicsModal.svelte';
@@ -5,7 +6,10 @@ import { executeMutation } from '#lib/queries/client.ts';
 import {
   analyzeScreenshotMutation,
   deleteScreenshotTopicMutation,
+  removeScreenshotMutation,
+  restoreTrashedScreenshotMutation,
   setScreenshotStateMutation,
+  trashScreenshotMutation,
 } from '#lib/queries/screenshot.query.ts';
 import {
   AssetTypeEnum,
@@ -21,7 +25,9 @@ import {
   mdiCallMerge,
   mdiCellphoneScreenshot,
   mdiCheck,
+  mdiDeleteOutline,
   mdiEmoticonOutline,
+  mdiImageRemoveOutline,
   mdiInboxArrowDownOutline,
   mdiPencilOutline,
   mdiPlus,
@@ -84,6 +90,25 @@ export const changeScreenshotState = async (
   });
 };
 
+const trashScreenshot = ($t: MessageFormatter, assetId: string) =>
+  executeMutation(trashScreenshotMutation, [{ assetBulkDeleteDto: { ids: [assetId] } }], {
+    onSuccess: () => {
+      toastManager.primary(
+        {
+          description: $t('assets_trashed_count', { values: { count: 1 } }),
+          button: (close) => ({
+            label: $t('undo'),
+            onclick: () => {
+              close();
+              void executeMutation(restoreTrashedScreenshotMutation, [{ bulkIdsDto: { ids: [assetId] } }]);
+            },
+          }),
+        },
+        { timeout: undoTimeout },
+      );
+    },
+  });
+
 export const getScreenshotActions = ($t: MessageFormatter, screenshot: ScreenshotResponseDto) => {
   const StudyLater: ActionItem = {
     title: $t('study_later'),
@@ -125,7 +150,21 @@ export const getScreenshotActions = ($t: MessageFormatter, screenshot: Screensho
     onAction: () => modalManager.show(ScreenshotTopicsModal, { screenshot }),
   };
 
-  return { StudyLater, MoveToInbox, Done, Archive, Reanalyse, ChangeTopics };
+  const RemoveFromScreenshots: ActionItem = {
+    title: $t('remove_from_screenshots'),
+    icon: mdiImageRemoveOutline,
+    onAction: () => executeMutation(removeScreenshotMutation, [{ assetId: screenshot.assetId }]),
+  };
+
+  const MoveToTrash: ActionItem = {
+    title: $t('to_trash'),
+    icon: mdiDeleteOutline,
+    color: 'danger',
+    $if: () => featureFlagsManager.value.trash,
+    onAction: () => trashScreenshot($t, screenshot.assetId),
+  };
+
+  return { StudyLater, MoveToInbox, Done, Archive, Reanalyse, ChangeTopics, RemoveFromScreenshots, MoveToTrash };
 };
 
 export const getScreenshotTopicActions = (
