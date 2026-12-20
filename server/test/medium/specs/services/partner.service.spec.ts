@@ -4,6 +4,7 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { ResourceRepository } from 'src/repositories/resource.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { PartnerService } from 'src/services/partner.service.js';
@@ -18,7 +19,7 @@ const setup = (db?: Kysely<DB>) => {
   const result = newMediumService(PartnerService, {
     database: db || defaultDatabase,
     real: [AccessRepository, PartnerRepository, UserRepository],
-    mock: [EventRepository, LoggingRepository],
+    mock: [EventRepository, LoggingRepository, ResourceRepository],
   });
   result.ctx.getMock(EventRepository).emit.mockResolvedValue();
   return result;

@@ -52,7 +52,7 @@ export async function up(db: Kysely<any>): Promise<void> {
 
   await sql`CREATE TABLE "pet_search" (
   "petAssetId" uuid NOT NULL,
-  "embedding" vector(512) NOT NULL,
+  "embedding" halfvec(512) NOT NULL,
   CONSTRAINT "pet_search_pkey" PRIMARY KEY ("petAssetId"),
   CONSTRAINT "pet_search_petAssetId_fkey" FOREIGN KEY ("petAssetId") REFERENCES "asset_pet" ("id") ON DELETE CASCADE
 );`.execute(db);
