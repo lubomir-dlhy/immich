@@ -58,6 +58,12 @@ import {
   getQueuesQuery,
 } from '#lib/queries/queue.query.ts';
 import {
+  getScreenshotOverviewQuery,
+  getScreenshotQuery,
+  getScreenshotsForReviewQuery,
+  searchScreenshotsQuery,
+} from '#lib/queries/screenshot.query.ts';
+import {
   getAssetsByCityQuery,
   getExploreDataQuery,
   getSearchSuggestionsQuery,
@@ -115,6 +121,7 @@ import {
   IntegrityReport,
   PartnerDirection,
   QueueName,
+  ScreenshotState,
   SearchSuggestionType,
   WorkflowResult,
   WorkflowTrigger,
@@ -180,6 +187,10 @@ const queries: Record<string, QueryFactory> = {
   getQueuesQuery: () => getQueuesQuery(),
   getQueuesLegacyQuery: () => getQueuesLegacyQuery(),
   getQueueQuery: () => getQueueQuery(QueueName.ThumbnailGeneration),
+  getScreenshotOverviewQuery: () => getScreenshotOverviewQuery(),
+  getScreenshotQuery: () => getScreenshotQuery(id),
+  getScreenshotsForReviewQuery: () => getScreenshotsForReviewQuery(6),
+  searchScreenshotsQuery: () => searchScreenshotsQuery({ state: ScreenshotState.Later, query: 'pasta' }),
   getSearchSuggestionsQuery: () => getSearchSuggestionsQuery({ $type: SearchSuggestionType.Country }),
   searchPersonQuery: () => searchPersonQuery({ name: 'name' }),
   searchPlacesQuery: () => searchPlacesQuery({ name: 'name' }),

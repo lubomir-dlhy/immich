@@ -16,7 +16,7 @@
 
   let { queues }: Props = $props();
   const query = createPreloadedQuery(getUserConfigQuery);
-  const { machineLearning } = $derived(query.data);
+  const { machineLearning, screenshotAnalysis } = $derived(query.data);
 
   type QueueDetails = {
     description?: Component;
@@ -80,6 +80,11 @@
       missingText: $t('missing'),
       disabled: !machineLearning.ocr.enabled,
     },
+    [QueueName.ScreenshotAnalysis]: {
+      allText: $t('all'),
+      missingText: $t('missing'),
+      disabled: !screenshotAnalysis.enabled,
+    },
     [QueueName.VideoConversion]: {
       allText: $t('all'),
       missingText: $t('missing'),
@@ -103,6 +108,7 @@
       [QueueName.FacialRecognition]: $t('admin.confirm_reprocess_all_faces'),
       [QueueName.PetDetection]: $t('admin.confirm_reprocess_all_pets'),
       [QueueName.PetRecognition]: $t('admin.confirm_recluster_all_pets'),
+      [QueueName.ScreenshotAnalysis]: $t('admin.confirm_reanalyse_all_screenshots'),
     };
     const prompt = dto.force ? forcePrompts[name] : undefined;
 

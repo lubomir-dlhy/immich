@@ -52,6 +52,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     [QueueName.Workflow]: { concurrency: 5 },
     [QueueName.IntegrityCheck]: { concurrency: 1 },
     [QueueName.Editor]: { concurrency: 2 },
+    [QueueName.ScreenshotAnalysis]: { concurrency: 1 },
   },
   backup: {
     database: {
@@ -169,6 +170,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     databaseCleanup: true,
     clusterNewFaces: true,
     clusterNewPets: true,
+    screenshotAnalysis: true,
     missingThumbnails: true,
     generateMemories: true,
     syncQuotaUsage: true,
@@ -283,6 +285,12 @@ const updatedConfig = Object.freeze<SystemConfig>({
       password: '',
       timeout: 20,
     },
+  },
+  screenshotAnalysis: {
+    enabled: false,
+    url: '',
+    apiKey: '',
+    model: 'image-extraction',
   },
   templates: {
     email: {
@@ -569,6 +577,26 @@ describe(SystemConfigService.name, () => {
       await expect(sut.getAdminConfig()).rejects.toThrow(
         'oauth.issuerUrl="accounts.google.com": Issuer URL must be an empty string or a valid URL',
       );
+    });
+
+    it('should reject enabling screenshot analysis without a URL', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ screenshotAnalysis: { enabled: true } }));
+
+      await expect(sut.getAdminConfig()).rejects.toThrow(
+        'Screenshot analysis URL is required when screenshot analysis is enabled',
+      );
+    });
+
+    it('should accept screenshot analysis with a URL', async () => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ configFile: 'immich-config.json' }));
+      mocks.systemMetadata.readFile.mockResolvedValue(
+        JSON.stringify({ screenshotAnalysis: { enabled: true, url: 'http://router:8080/v1' } }),
+      );
+
+      await expect(sut.getAdminConfig()).resolves.toMatchObject({
+        screenshotAnalysis: { enabled: true, url: 'http://router:8080/v1', model: 'image-extraction' },
+      });
     });
 
     it('should reject invalid cron expressions', async () => {

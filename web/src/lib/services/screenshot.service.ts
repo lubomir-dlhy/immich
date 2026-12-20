@@ -1,0 +1,201 @@
+import ScreenshotTopicEditModal from '#lib/modals/ScreenshotTopicEditModal.svelte';
+import ScreenshotTopicMergeModal from '#lib/modals/ScreenshotTopicMergeModal.svelte';
+import ScreenshotTopicsModal from '#lib/modals/ScreenshotTopicsModal.svelte';
+import { executeMutation } from '#lib/queries/client.ts';
+import {
+  analyzeScreenshotMutation,
+  deleteScreenshotTopicMutation,
+  setScreenshotStateMutation,
+} from '#lib/queries/screenshot.query.ts';
+import {
+  AssetTypeEnum,
+  ScreenshotState,
+  type AssetResponseDto,
+  type ScreenshotResponseDto,
+  type ScreenshotTopicResponseDto,
+} from '@immich/sdk';
+import { modalManager, toastManager, type ActionItem } from '@immich/ui';
+import {
+  mdiArchiveArrowDownOutline,
+  mdiBookmarkOutline,
+  mdiCallMerge,
+  mdiCellphoneScreenshot,
+  mdiCheck,
+  mdiEmoticonOutline,
+  mdiInboxArrowDownOutline,
+  mdiPencilOutline,
+  mdiPlus,
+  mdiRefresh,
+  mdiShapeOutline,
+  mdiTrashCanOutline,
+} from '@mdi/js';
+import type { MessageFormatter } from 'svelte-i18n';
+
+const undoTimeout = 6000;
+const latestStateChange = new Map<string, number>();
+let stateChangeCounter = 0;
+
+const getStateMessage = ($t: MessageFormatter, state: ScreenshotState) => {
+  const messages: Record<ScreenshotState, string> = {
+    [ScreenshotState.Inbox]: $t('screenshot_moved_to_inbox'),
+    [ScreenshotState.Later]: $t('screenshot_saved_for_later'),
+    [ScreenshotState.Done]: $t('screenshot_marked_done'),
+    [ScreenshotState.Archived]: $t('screenshot_archived'),
+  };
+  return messages[state];
+};
+
+export const changeScreenshotState = async (
+  $t: MessageFormatter,
+  screenshot: ScreenshotResponseDto,
+  state: ScreenshotState,
+  { undoable = true }: { undoable?: boolean } = {},
+) => {
+  if (screenshot.state === state) {
+    return;
+  }
+
+  const previousState = screenshot.state;
+  const change = ++stateChangeCounter;
+  latestStateChange.set(screenshot.assetId, change);
+  await executeMutation(setScreenshotStateMutation, [{ screenshot, state }], {
+    onSuccess: () => {
+      if (!undoable) {
+        return;
+      }
+
+      toastManager.primary(
+        {
+          description: getStateMessage($t, state),
+          button: (close) => ({
+            label: $t('undo'),
+            onclick: () => {
+              close();
+              if (latestStateChange.get(screenshot.assetId) !== change) {
+                return;
+              }
+              void changeScreenshotState($t, { ...screenshot, state }, previousState, { undoable: false });
+            },
+          }),
+        },
+        { timeout: undoTimeout },
+      );
+    },
+  });
+};
+
+export const getScreenshotActions = ($t: MessageFormatter, screenshot: ScreenshotResponseDto) => {
+  const StudyLater: ActionItem = {
+    title: $t('study_later'),
+    icon: mdiBookmarkOutline,
+    $if: () => screenshot.state !== ScreenshotState.Later,
+    onAction: () => changeScreenshotState($t, screenshot, ScreenshotState.Later),
+  };
+
+  const MoveToInbox: ActionItem = {
+    title: $t('move_to_inbox'),
+    icon: mdiInboxArrowDownOutline,
+    $if: () => screenshot.state !== ScreenshotState.Inbox,
+    onAction: () => changeScreenshotState($t, screenshot, ScreenshotState.Inbox),
+  };
+
+  const Done: ActionItem = {
+    title: $t('mark_as_done'),
+    icon: mdiCheck,
+    $if: () => screenshot.state !== ScreenshotState.Done,
+    onAction: () => changeScreenshotState($t, screenshot, ScreenshotState.Done),
+  };
+
+  const Archive: ActionItem = {
+    title: $t('archive'),
+    icon: mdiArchiveArrowDownOutline,
+    $if: () => screenshot.state !== ScreenshotState.Archived,
+    onAction: () => changeScreenshotState($t, screenshot, ScreenshotState.Archived),
+  };
+
+  const Reanalyse: ActionItem = {
+    title: $t('reanalyse_screenshot'),
+    icon: mdiRefresh,
+    onAction: () => executeMutation(analyzeScreenshotMutation, [{ assetId: screenshot.assetId }]),
+  };
+
+  const ChangeTopics: ActionItem = {
+    title: $t('change_screenshot_topics'),
+    icon: mdiShapeOutline,
+    onAction: () => modalManager.show(ScreenshotTopicsModal, { screenshot }),
+  };
+
+  return { StudyLater, MoveToInbox, Done, Archive, Reanalyse, ChangeTopics };
+};
+
+export const getScreenshotTopicActions = (
+  $t: MessageFormatter,
+  topic: ScreenshotTopicResponseDto,
+  topics: ScreenshotTopicResponseDto[],
+  { onDelete }: { onDelete?: () => void } = {},
+) => {
+  const Rename: ActionItem = {
+    title: $t('rename'),
+    icon: mdiPencilOutline,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
+  };
+
+  const ChangeIcon: ActionItem = {
+    title: $t('change_icon'),
+    icon: mdiEmoticonOutline,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
+  };
+
+  const Merge: ActionItem = {
+    title: $t('merge_into'),
+    icon: mdiCallMerge,
+    $if: () => topics.length > 1,
+    onAction: () =>
+      modalManager.show(ScreenshotTopicMergeModal, {
+        source: topic,
+        candidates: topics.filter(({ id }) => id !== topic.id),
+      }),
+  };
+
+  const Delete: ActionItem = {
+    title: $t('delete'),
+    icon: mdiTrashCanOutline,
+    color: 'danger',
+    onAction: () =>
+      executeMutation(deleteScreenshotTopicMutation, [{ id: topic.id }], {
+        confirm: {
+          title: $t('delete_screenshot_topic'),
+          prompt: $t('delete_screenshot_topic_prompt', { values: { name: topic.name } }),
+          confirmText: $t('delete'),
+        },
+        onSuccess: () => onDelete?.(),
+      }),
+  };
+
+  return { Rename, ChangeIcon, Merge, Delete };
+};
+
+export const getScreenshotTopicListActions = ($t: MessageFormatter) => {
+  const CreateTopic: ActionItem = {
+    title: $t('new_screenshot_topic'),
+    icon: mdiPlus,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, {}),
+  };
+
+  return { CreateTopic };
+};
+
+export const getScreenshotAssetActions = (
+  $t: MessageFormatter,
+  asset: AssetResponseDto,
+  { enabled, isOwner, screenshot }: { enabled: boolean; isOwner: boolean; screenshot?: ScreenshotResponseDto | null },
+) => {
+  const AnalyseAsScreenshot: ActionItem = {
+    title: screenshot ? $t('reanalyse_screenshot') : $t('analyse_as_screenshot'),
+    icon: mdiCellphoneScreenshot,
+    $if: () => enabled && isOwner && asset.type === AssetTypeEnum.Image && screenshot !== undefined,
+    onAction: () => executeMutation(analyzeScreenshotMutation, [{ assetId: asset.id }]),
+  };
+
+  return { AnalyseAsScreenshot };
+};

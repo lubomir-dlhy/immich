@@ -53,6 +53,12 @@
           bind:checked={configToEdit.nightlyTasks.clusterNewPets}
         />
         <SettingSwitch
+          title={$t('admin.nightly_tasks_screenshot_analysis_setting')}
+          subtitle={$t('admin.nightly_tasks_screenshot_analysis_setting_description')}
+          key="nightlyTasks.screenshotAnalysis"
+          bind:checked={configToEdit.nightlyTasks.screenshotAnalysis}
+        />
+        <SettingSwitch
           title={$t('admin.nightly_tasks_generate_memories_setting')}
           subtitle={$t('admin.nightly_tasks_generate_memories_setting_description')}
           key="nightlyTasks.generateMemories"

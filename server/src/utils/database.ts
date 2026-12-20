@@ -104,6 +104,11 @@ export const VIDEO_STREAM_SESSION_PK_CONSTRAINT = 'video_stream_session_pkey';
 export const isAssetChecksumConstraint = (error: unknown) =>
   (error as PostgresError)?.constraint_name === ASSET_CHECKSUM_CONSTRAINT;
 
+export const SCREENSHOT_TOPIC_NAME_CONSTRAINT = 'screenshot_topic_ownerId_name_idx';
+
+export const isScreenshotTopicNameConstraint = (error: unknown) =>
+  (error as PostgresError)?.constraint_name === SCREENSHOT_TOPIC_NAME_CONSTRAINT;
+
 export const isVideoStreamSessionPkConstraint = (error: unknown) =>
   (error as PostgresError)?.constraint_name === VIDEO_STREAM_SESSION_PK_CONSTRAINT;
 

@@ -42,6 +42,8 @@ import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
+import { ScreenshotAnalysisRepository } from 'src/repositories/screenshot-analysis.repository.js';
+import { ScreenshotRepository } from 'src/repositories/screenshot.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { ServerInfoRepository } from 'src/repositories/server-info.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
@@ -104,6 +106,8 @@ export const repositories = [
   PasskeyRepository,
   PersonRepository,
   PetRepository,
+  ScreenshotAnalysisRepository,
+  ScreenshotRepository,
   PersonUserRepository,
   PluginRepository,
   ProcessRepository,

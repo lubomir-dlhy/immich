@@ -9,6 +9,9 @@ import {
   MemoryType,
   PersonUpdateStrategy,
   ReactionType,
+  ScreenshotKind,
+  ScreenshotState,
+  ScreenshotTopicSource,
   SharedLinkType,
   UserAvatarColor,
   UserStatus,
@@ -34,6 +37,9 @@ import {
   type PluginMethodResponseDto,
   type QueueResponseDto,
   type QueueStatisticsDto,
+  type ScreenshotOverviewResponseDto,
+  type ScreenshotResponseDto,
+  type ScreenshotTopicResponseDto,
   type SessionResponseDto,
   type SharedLinkResponseDto,
   type StackResponseDto,
@@ -317,6 +323,55 @@ const tag = (overrides: Partial<TagResponseDto> = {}): TagResponseDto => {
     ...overrides,
   };
 };
+
+let screenshotIndex = 0;
+
+const screenshot = (overrides: Partial<ScreenshotResponseDto> = {}): ScreenshotResponseDto => {
+  const index = screenshotIndex++;
+  return {
+    assetId: crypto.randomUUID(),
+    isScreenshot: true,
+    confidence: 0.95,
+    kind: ScreenshotKind.Article,
+    title: `Screenshot ${index}`,
+    summary: `Summary of screenshot ${index}`,
+    keyPoints: [],
+    tags: [],
+    links: [],
+    language: 'en',
+    model: 'test-model',
+    state: ScreenshotState.Inbox,
+    topics: [],
+    analyzedAt: '2025-10-01T00:00:00.000Z',
+    reviewedAt: null,
+    asset: {
+      originalFileName: `screenshot-${index}.png`,
+      fileCreatedAt: '2025-10-01T00:00:00.000Z',
+      width: 1170,
+      height: 2532,
+      thumbhash: null,
+    },
+    ...overrides,
+  };
+};
+
+const screenshotTopic = (overrides: Partial<ScreenshotTopicResponseDto> = {}): ScreenshotTopicResponseDto => ({
+  id: crypto.randomUUID(),
+  name: `Topic ${screenshotIndex++}`,
+  icon: '📚',
+  source: ScreenshotTopicSource.Ai,
+  count: 0,
+  inboxCount: 0,
+  coverAssetIds: [],
+  ...overrides,
+});
+
+const screenshotOverview = (overrides: Partial<ScreenshotOverviewResponseDto> = {}): ScreenshotOverviewResponseDto => ({
+  enabled: true,
+  counts: { inbox: 0, later: 0, done: 0, archived: 0, total: 0 },
+  topics: [],
+  ...overrides,
+});
 
 const face = (overrides: Partial<AssetFaceResponseDto> = {}): AssetFaceResponseDto => ({
   id: crypto.randomUUID(),
@@ -718,6 +773,9 @@ export const factory = {
   stack,
   ocr,
   tag,
+  screenshot,
+  screenshotTopic,
+  screenshotOverview,
   sharedLink,
   workflow,
   workflowLog,

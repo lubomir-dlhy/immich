@@ -63,6 +63,11 @@ export const Resource = {
 
   queue: ({ name }: { name: QueueName }) => `/queues/${name}`,
 
+  screenshots: () => '/screenshots',
+  screenshotOverview: () => '/screenshots/overview',
+  screenshotReview: () => '/screenshots/review',
+  screenshot: ({ id }: IdParams) => `/screenshots/${id}`,
+
   search: () => '/search',
   searchPerson: () => '/search/person',
 

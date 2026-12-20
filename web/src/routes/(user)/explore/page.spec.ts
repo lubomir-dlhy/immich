@@ -2,7 +2,9 @@ import { userPreferencesManager } from '#lib/managers/user-preferences-manager.s
 import { Route } from '#lib/route.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
+import { ScreenshotState } from '@immich/sdk';
 import { expect } from 'vitest';
+import { page } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -61,4 +63,28 @@ test('lists people without asking for hidden ones', async ({ data, router, rende
 
   await expect.element(app.explore.person('Alice')).toBeVisible();
   expect(api.getAllPeople).toHaveBeenCalledWith({ params: { withHidden: false } });
+});
+
+test('lists screenshots to revisit with quick actions', async ({ data, api, router, render, settle }) => {
+  data.userConfig.screenshotAnalysis.enabled = true;
+  const screenshot = factory.screenshot({ title: 'Trip packing list', state: ScreenshotState.Later });
+  api.on({
+    getScreenshotsForReview: () => ({ json: [screenshot] }),
+    updateScreenshot: ({ body }) => ({ json: { ...screenshot, state: body.state ?? screenshot.state } }),
+  });
+  await router.goto(Route.explore());
+  await render(Page, load);
+
+  const section = page.getByTestId('explore-screenshots');
+  await expect.element(section.getByText('Trip packing list')).toBeVisible();
+  await expect.element(section.getByRole('link', { name: 'view_all' })).toHaveAttribute('href', Route.screenshots());
+
+  await section.getByRole('button', { name: 'mark_as_done' }).click();
+  await settle();
+
+  expect(api.updateScreenshot).toHaveBeenCalledWith({
+    params: { assetId: screenshot.assetId },
+    body: { state: ScreenshotState.Done },
+  });
+  await expect.element(section).not.toBeInTheDocument();
 });

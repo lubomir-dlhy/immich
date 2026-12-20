@@ -273,6 +273,13 @@ export enum Permission {
   PluginUpdate = 'plugin.update',
   PluginDelete = 'plugin.delete',
 
+  ScreenshotRead = 'screenshot.read',
+  ScreenshotUpdate = 'screenshot.update',
+
+  ScreenshotTopicCreate = 'screenshotTopic.create',
+  ScreenshotTopicUpdate = 'screenshotTopic.update',
+  ScreenshotTopicDelete = 'screenshotTopic.delete',
+
   ServerAbout = 'server.about',
   ServerApkLinks = 'server.apkLinks',
   ServerStorage = 'server.storage',
@@ -904,6 +911,7 @@ export enum QueueName {
   Workflow = 'workflow',
   IntegrityCheck = 'integrityCheck',
   Editor = 'editor',
+  ScreenshotAnalysis = 'screenshotAnalysis',
 }
 
 export const QueueNameSchema = z.enum(QueueName).describe('Queue name').meta({ id: 'QueueName' });
@@ -1002,6 +1010,9 @@ export enum JobName {
   OcrQueueAll = 'OcrQueueAll',
   Ocr = 'Ocr',
 
+  ScreenshotAnalysisQueueAll = 'ScreenshotAnalysisQueueAll',
+  ScreenshotAnalysis = 'ScreenshotAnalysis',
+
   // Workflow
   WorkflowAssetTrigger = 'WorkflowAssetTrigger',
 
@@ -1073,6 +1084,7 @@ export enum DatabaseLock {
   HlsSessionCleanup = 850,
   FacialRecognition = 900,
   DuplicateDetection = 1000,
+  ScreenshotTopics = 1100,
 }
 
 export enum MaintenanceAction {
@@ -1322,6 +1334,7 @@ export enum ApiTag {
   People = 'People',
   Plugins = 'Plugins',
   Queues = 'Queues',
+  Screenshots = 'Screenshots',
   Search = 'Search',
   Server = 'Server',
   Sessions = 'Sessions',
@@ -1416,3 +1429,45 @@ export const ValidationFormatSchema = z
   .enum(['email', 'url', 'uuid', 'date', 'datetime', 'regex'] as const satisfies z.core.$ZodStringFormats[])
   .describe('Format that failed, for invalid_format')
   .meta({ id: 'ValidationFormat' });
+
+export enum ScreenshotState {
+  Inbox = 'inbox',
+  Later = 'later',
+  Done = 'done',
+  Archived = 'archived',
+}
+
+export const ScreenshotStateSchema = z
+  .enum(ScreenshotState)
+  .describe('Screenshot triage state')
+  .meta({ id: 'ScreenshotState' });
+
+export enum ScreenshotKind {
+  SocialPost = 'social_post',
+  Article = 'article',
+  Chat = 'chat',
+  Code = 'code',
+  Product = 'product',
+  Place = 'place',
+  Recipe = 'recipe',
+  Video = 'video',
+  Document = 'document',
+  Quote = 'quote',
+  Tool = 'tool',
+  Other = 'other',
+}
+
+export const ScreenshotKindSchema = z
+  .enum(ScreenshotKind)
+  .describe('Kind of content shown in the screenshot')
+  .meta({ id: 'ScreenshotKind' });
+
+export enum ScreenshotTopicSource {
+  Ai = 'ai',
+  User = 'user',
+}
+
+export const ScreenshotTopicSourceSchema = z
+  .enum(ScreenshotTopicSource)
+  .describe('Whether the topic was created by the analysis or by the user')
+  .meta({ id: 'ScreenshotTopicSource' });

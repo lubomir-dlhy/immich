@@ -236,6 +236,16 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
       return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
     }
 
+    case Permission.ScreenshotRead:
+    case Permission.ScreenshotUpdate: {
+      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+    }
+
+    case Permission.ScreenshotTopicUpdate:
+    case Permission.ScreenshotTopicDelete: {
+      return await access.screenshotTopic.checkOwnerAccess(auth.user.id, ids);
+    }
+
     case Permission.AssetDelete: {
       return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
     }

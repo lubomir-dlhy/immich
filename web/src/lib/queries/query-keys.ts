@@ -18,12 +18,14 @@ import type {
   searchMemories,
   searchPerson,
   searchPlaces,
+  searchScreenshots,
 } from '@immich/sdk';
 
 type IdParams = { id: string };
 type ActivityParams = { albumId: string; assetId?: string };
 type PeopleParams = Parameters<typeof getAllPeople>[0];
 type MemoryParams = Parameters<typeof searchMemories>[0];
+type ScreenshotSearchParams = Omit<Parameters<typeof searchScreenshots>[0], 'page'>;
 
 export const QueryKeys = {
   // activities
@@ -135,6 +137,13 @@ export const QueryKeys = {
 
   // queues
   queues: () => ['queues'],
+
+  // screenshots
+  screenshots: () => ['screenshots'],
+  screenshotPages: (params: ScreenshotSearchParams) => [...QueryKeys.screenshots(), params, 'pages'],
+  screenshotOverview: () => [...QueryKeys.screenshots(), 'overview'],
+  screenshotReview: (params: { count?: number }) => [...QueryKeys.screenshots(), 'review', params],
+  screenshot: ({ id }: IdParams) => [...QueryKeys.screenshots(), id],
 
   // search
   searchCities: () => ['search', 'cities'],

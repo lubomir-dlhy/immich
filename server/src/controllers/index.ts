@@ -31,6 +31,7 @@ import { PersonController } from 'src/controllers/person.controller.js';
 import { PetController } from 'src/controllers/pet.controller.js';
 import { PluginController } from 'src/controllers/plugin.controller.js';
 import { QueueController } from 'src/controllers/queue.controller.js';
+import { ScreenshotController } from 'src/controllers/screenshot.controller.js';
 import { SearchController } from 'src/controllers/search.controller.js';
 import { ServerController } from 'src/controllers/server.controller.js';
 import { SessionController } from 'src/controllers/session.controller.js';
@@ -82,6 +83,7 @@ export const controllers = [
   PetController,
   PluginController,
   QueueController,
+  ScreenshotController,
   SearchController,
   ServerController,
   SessionController,

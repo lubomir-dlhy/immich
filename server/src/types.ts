@@ -207,6 +207,10 @@ export interface IEntityJob extends IBaseJob {
   notify?: boolean;
 }
 
+export interface IScreenshotAnalysisJob extends IEntityJob {
+  skipCandidateCheck?: boolean;
+}
+
 export interface IAssetDeleteJob extends IEntityJob {
   deleteOnDisk: boolean;
 }
@@ -415,6 +419,8 @@ export type JobItem =
 
   // OCR
   | { name: JobName.OcrQueueAll; data: IBaseJob }
+  | { name: JobName.ScreenshotAnalysisQueueAll; data: IBaseJob }
+  | { name: JobName.ScreenshotAnalysis; data: IScreenshotAnalysisJob }
   | { name: JobName.Ocr; data: IEntityJob }
 
   // Workflow

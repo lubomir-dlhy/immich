@@ -4,6 +4,7 @@
   import DetailPanelLocation from '#lib/components/asset-viewer/DetailPanelLocation.svelte';
   import DetailPanelPeople from '#lib/components/asset-viewer/DetailPanelPeople.svelte';
   import DetailPanelPets from '#lib/components/asset-viewer/DetailPanelPets.svelte';
+  import DetailPanelScreenshot from '#lib/components/asset-viewer/DetailPanelScreenshot.svelte';
   import DetailPanelStarRating from '#lib/components/asset-viewer/DetailPanelStarRating.svelte';
   import DetailPanelTags from '#lib/components/asset-viewer/DetailPanelTags.svelte';
   import { timeToLoadTheMap } from '#lib/constants.ts';
@@ -141,6 +142,7 @@
       </section>
     {/if}
 
+    <DetailPanelScreenshot {asset} />
     <DetailPanelDescription {asset} {isOwner} />
     <DetailPanelStarRating {asset} {isOwner} />
     <DetailPanelPeople {asset} {assetFaces} {isOwner} {previousRoute} />
