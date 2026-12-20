@@ -7588,6 +7588,17 @@ export function mergeScreenshotTopics({ id, screenshotTopicMergeDto }: {
     })));
 }
 /**
+ * Remove a screenshot
+ */
+export function removeScreenshot({ assetId }: {
+    assetId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/screenshots/${encodeURIComponent(assetId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
  * Get a screenshot
  */
 export function getScreenshot({ assetId }: {

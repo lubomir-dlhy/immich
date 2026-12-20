@@ -19,7 +19,7 @@ import { withFilePath } from 'src/utils/database.js';
 
 export type ScreenshotAnalysisValues = Omit<
   Insertable<ScreenshotTable>,
-  'state' | 'reviewedAt' | 'topicsEditedAt' | 'searchText' | 'createdAt' | 'updatedAt' | 'updateId'
+  'state' | 'reviewedAt' | 'topicsEditedAt' | 'removedAt' | 'searchText' | 'createdAt' | 'updatedAt' | 'updateId'
 >;
 
 export type ScreenshotTopicInput = { name: string; icon: string | null };
@@ -48,6 +48,7 @@ export class ScreenshotRepository {
       .selectFrom('asset')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
+      .leftJoin('screenshot', 'screenshot.assetId', 'asset.id')
       .select((eb) => [
         'asset.id',
         'asset.ownerId',
@@ -60,6 +61,7 @@ export class ScreenshotRepository {
         'asset_exif.description',
         'asset_job_status.screenshotAnalyzedAt',
         'asset_job_status.screenshotAnalysisFailures',
+        'screenshot.removedAt as screenshotRemovedAt',
         withFilePath(eb, AssetFileType.Preview).as('previewFile'),
       ])
       .where('asset.id', '=', id)
@@ -132,7 +134,7 @@ export class ScreenshotRepository {
       await this.lockOwner(trx, values.ownerId);
       const { topicsEditedAt } = await trx
         .insertInto('screenshot')
-        .values({ ...values, searchText: '' })
+        .values({ ...values, searchText: '', removedAt: null })
         .onConflict((oc) =>
           oc.column('assetId').doUpdateSet((eb) => ({
             isScreenshot: eb.ref('excluded.isScreenshot'),
@@ -146,6 +148,7 @@ export class ScreenshotRepository {
             language: eb.ref('excluded.language'),
             model: eb.ref('excluded.model'),
             analyzedAt: eb.ref('excluded.analyzedAt'),
+            removedAt: null,
           })),
         )
         .returning('screenshot.topicsEditedAt')
@@ -352,6 +355,20 @@ export class ScreenshotRepository {
       .returning('screenshot.assetId')
       .execute();
     return rows.map(({ assetId }) => assetId);
+  }
+
+  remove(ownerId: string, assetId: string) {
+    return this.db.transaction().execute(async (trx) => {
+      await this.lockOwner(trx, ownerId);
+      await trx
+        .updateTable('screenshot')
+        .set({ isScreenshot: false, removedAt: new Date() })
+        .where('screenshot.ownerId', '=', ownerId)
+        .where('screenshot.assetId', '=', assetId)
+        .execute();
+      await trx.deleteFrom('screenshot_topic_asset').where('screenshot_topic_asset.assetId', '=', assetId).execute();
+      await this.deleteEmptyAiTopics(trx, ownerId);
+    });
   }
 
   setTopics(ownerId: string, assetId: string, topicIds: string[]) {

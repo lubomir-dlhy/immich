@@ -284,6 +284,13 @@ export class ScreenshotService extends BaseService {
     return mapScreenshot(await this.findOrFail(auth.user.id, assetId));
   }
 
+  async remove(auth: AuthDto, assetId: string): Promise<void> {
+    await this.requireAccess({ auth, permission: Permission.ScreenshotUpdate, ids: [assetId] });
+    await this.findOrFail(auth.user.id, assetId);
+    await this.screenshotRepository.remove(auth.user.id, assetId);
+    this.sendChanged(auth);
+  }
+
   async updateAll(auth: AuthDto, { assetIds, state }: ScreenshotBulkUpdateDto): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.ScreenshotUpdate, ids: assetIds });
     const updated = await this.screenshotRepository.updateState(auth.user.id, assetIds, state);
@@ -406,6 +413,10 @@ export class ScreenshotService extends BaseService {
       !force &&
       (asset.screenshotAnalyzedAt || (asset.screenshotAnalysisFailures ?? 0) >= SCREENSHOT_ANALYSIS_MAX_FAILURES)
     ) {
+      return JobStatus.Skipped;
+    }
+
+    if (asset.screenshotRemovedAt && !skipCandidateCheck) {
       return JobStatus.Skipped;
     }
 

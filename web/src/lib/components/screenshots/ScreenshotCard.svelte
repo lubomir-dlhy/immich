@@ -34,7 +34,15 @@
     [actions.StudyLater, actions.Done, actions.MoveToInbox].filter((action) => isVisible(action)),
   );
   const primaryActions = $derived(stateActions.slice(0, 2));
-  const menuActions = $derived([...stateActions.slice(2), actions.ChangeTopics, actions.Reanalyse]);
+  const menuActions = $derived(
+    [
+      ...stateActions.slice(2),
+      actions.ChangeTopics,
+      actions.Reanalyse,
+      actions.RemoveFromScreenshots,
+      actions.MoveToTrash,
+    ].filter((action) => isVisible(action)),
+  );
 </script>
 
 <article
@@ -52,6 +60,7 @@
       assetId={screenshot.assetId}
       thumbhash={screenshot.asset.thumbhash}
       size={AssetMediaSize.Preview}
+      fit="contain"
       class="aspect-4/3 w-full transition-transform duration-500 group-hover/card:scale-[1.015]"
     />
     <span

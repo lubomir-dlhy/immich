@@ -34,6 +34,13 @@ const setup = (api: Mock['api'], screenshots: ScreenshotResponseDto[]) => {
       const screenshot = screenshots.find(({ assetId }) => assetId === params.assetId)!;
       return { json: { ...screenshot, ...(body.state && { state: body.state }) } };
     },
+    removeScreenshot: ({ params }) => {
+      screenshots.splice(
+        screenshots.findIndex(({ assetId }) => assetId === params.assetId),
+        1,
+      );
+      return { status: 204 };
+    },
   });
 };
 
@@ -100,6 +107,22 @@ test('marking a screenshot as done removes it at once and undo brings it back', 
     params: { assetId: screenshot.assetId },
     body: { state: ScreenshotState.Inbox },
   });
+});
+
+test('removes a screenshot without deleting the image', async ({ api, router, render, settle, app }) => {
+  const screenshot = factory.screenshot({ title: 'Wrongly detected photo' });
+  setup(api, [screenshot, factory.screenshot({ title: 'Another one' })]);
+  await router.goto(Route.screenshots());
+  await render(Page, load);
+
+  await card('Wrongly detected photo').getByRole('button', { name: 'more_screenshot_actions' }).click();
+  await page.getByRole('menuitem', { name: 'remove_from_screenshots' }).click();
+  await settle();
+
+  expect(api.removeScreenshot).toHaveBeenCalledWith({ params: { assetId: screenshot.assetId } });
+  await expect.element(app.toast('screenshot_removed')).toBeVisible();
+  await expect.element(card('Wrongly detected photo')).not.toBeInTheDocument();
+  await expect.element(card('Another one')).toBeVisible();
 });
 
 test('selecting a topic filters the list through the url', async ({ api, router, render, settle }) => {

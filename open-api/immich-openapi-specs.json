@@ -13592,6 +13592,55 @@
       }
     },
     "/screenshots/{assetId}": {
+      "delete": {
+        "description": "Remove an asset from the screenshots without deleting it. It stays out of later analysis runs until it is analysed again on request.",
+        "operationId": "removeScreenshot",
+        "parameters": [
+          {
+            "description": "Asset ID",
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove a screenshot",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshot.update",
+        "x-immich-state": "Alpha"
+      },
       "get": {
         "description": "Retrieve the screenshot analysis of an asset. Responds with 404 when the asset is not a screenshot.",
         "operationId": "getScreenshot",
