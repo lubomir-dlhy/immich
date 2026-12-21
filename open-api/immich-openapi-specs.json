@@ -13146,7 +13146,7 @@
             }
           },
           {
-            "description": "Filter by topic ID",
+            "description": "Filter by topic ID, including its subtopics",
             "in": "query",
             "name": "topicId",
             "required": false,
@@ -13459,7 +13459,7 @@
         "x-immich-state": "Alpha"
       },
       "put": {
-        "description": "Rename a topic or change its icon.",
+        "description": "Rename a topic, change its icon or move it under another top-level topic.",
         "operationId": "updateScreenshotTopic",
         "parameters": [
           {
@@ -13507,6 +13507,56 @@
           }
         ],
         "summary": "Update a screenshot topic",
+        "tags": [
+          "Screenshots"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Alpha",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "screenshotTopic.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/screenshots/topics/{id}/analyze": {
+      "post": {
+        "description": "Queue analysis for every screenshot in the topic and its subtopics, so they are sorted into subtopics. Screenshots whose topics were edited by hand keep their topics.",
+        "operationId": "analyzeScreenshotTopic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Analyse the screenshots of a topic again",
         "tags": [
           "Screenshots"
         ],
@@ -32422,6 +32472,12 @@
             "maxLength": 60,
             "minLength": 1,
             "type": "string"
+          },
+          "parentId": {
+            "description": "ID of the top-level topic this topic is a subtopic of",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
           }
         },
         "required": [
@@ -32451,7 +32507,7 @@
       "ScreenshotTopicResponseDto": {
         "properties": {
           "count": {
-            "description": "Number of screenshots in the topic",
+            "description": "Number of screenshots in the topic and its subtopics",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
@@ -32479,7 +32535,7 @@
             "type": "string"
           },
           "inboxCount": {
-            "description": "Number of screenshots in the topic that are in the inbox",
+            "description": "Number of screenshots in the topic and its subtopics that are in the inbox",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
@@ -32487,6 +32543,15 @@
           "name": {
             "description": "Topic name",
             "type": "string"
+          },
+          "parentId": {
+            "description": "ID of the top-level topic this topic is a subtopic of",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "source": {
             "$ref": "#/components/schemas/ScreenshotTopicSource"
@@ -32499,6 +32564,7 @@
           "id",
           "inboxCount",
           "name",
+          "parentId",
           "source"
         ],
         "type": "object"
@@ -32529,12 +32595,22 @@
           "name": {
             "description": "Topic name",
             "type": "string"
+          },
+          "parentId": {
+            "description": "ID of the top-level topic this topic is a subtopic of",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "icon",
           "id",
-          "name"
+          "name",
+          "parentId"
         ],
         "type": "object"
       },
@@ -32554,6 +32630,15 @@
             "maxLength": 60,
             "minLength": 1,
             "type": "string"
+          },
+          "parentId": {
+            "description": "ID of the top-level topic this topic is a subtopic of",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"

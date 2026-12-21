@@ -65,18 +65,30 @@ on conflict ("assetId") do update
 set
   "screenshotAnalysisFailures" = "asset_job_status"."screenshotAnalysisFailures" + 1
 
--- ScreenshotRepository.getTopicNames
+-- ScreenshotRepository.getTopicPaths
 select
-  "screenshot_topic"."name"
+  "screenshot_topic"."name",
+  "parent"."name" as "parentName"
 from
   "screenshot_topic"
+  left join "screenshot_topic" as "parent" on "parent"."id" = "screenshot_topic"."parentId"
   left join "screenshot_topic_asset" on "screenshot_topic_asset"."topicId" = "screenshot_topic"."id"
 where
   "screenshot_topic"."ownerId" = $1
+  and not exists (
+    select
+      "child"."id"
+    from
+      "screenshot_topic" as "child"
+    where
+      "child"."parentId" = "screenshot_topic"."id"
+  )
 group by
-  "screenshot_topic"."id"
+  "screenshot_topic"."id",
+  "parent"."name"
 order by
   count("screenshot_topic_asset"."assetId") desc,
+  "parent"."name",
   "screenshot_topic"."name"
 limit
   $2
@@ -110,7 +122,8 @@ select
         select
           "screenshot_topic"."id",
           "screenshot_topic"."name",
-          "screenshot_topic"."icon"
+          "screenshot_topic"."icon",
+          "screenshot_topic"."parentId"
         from
           "screenshot_topic_asset"
           inner join "screenshot_topic" on "screenshot_topic"."id" = "screenshot_topic_asset"."topicId"
@@ -159,7 +172,8 @@ select
         select
           "screenshot_topic"."id",
           "screenshot_topic"."name",
-          "screenshot_topic"."icon"
+          "screenshot_topic"."icon",
+          "screenshot_topic"."parentId"
         from
           "screenshot_topic_asset"
           inner join "screenshot_topic" on "screenshot_topic"."id" = "screenshot_topic_asset"."topicId"
@@ -183,18 +197,22 @@ where
       "screenshot_topic_asset"."topicId"
     from
       "screenshot_topic_asset"
+      inner join "screenshot_topic" on "screenshot_topic"."id" = "screenshot_topic_asset"."topicId"
     where
       "screenshot_topic_asset"."assetId" = "screenshot"."assetId"
-      and "screenshot_topic_asset"."topicId" = $6
+      and (
+        "screenshot_topic"."id" = $6
+        or "screenshot_topic"."parentId" = $7
+      )
   )
-  and "screenshot"."searchText" like $7
+  and "screenshot"."searchText" like $8
 order by
   "asset"."fileCreatedAt" desc,
   "screenshot"."assetId" desc
 limit
-  $8
-offset
   $9
+offset
+  $10
 
 -- ScreenshotRepository.getForReview
 select
@@ -225,7 +243,8 @@ select
         select
           "screenshot_topic"."id",
           "screenshot_topic"."name",
-          "screenshot_topic"."icon"
+          "screenshot_topic"."icon",
+          "screenshot_topic"."parentId"
         from
           "screenshot_topic_asset"
           inner join "screenshot_topic" on "screenshot_topic"."id" = "screenshot_topic_asset"."topicId"
@@ -269,12 +288,13 @@ group by
 -- ScreenshotRepository.getTopicsWithCounts
 select
   "screenshot_topic"."id",
+  "screenshot_topic"."parentId",
   "screenshot_topic"."name",
   "screenshot_topic"."icon",
   "screenshot_topic"."source",
-  count("item"."assetId")::int as "count",
+  count(distinct "item"."assetId")::int as "count",
   (
-    count("item"."assetId") filter (
+    count(distinct "item"."assetId") filter (
       where
         "item"."state" = $1
     )
@@ -289,26 +309,31 @@ select
         where
           "item"."assetId" is not null
       )
-    ) [1:3],
+    ) [1:9],
     '{}'
   ) as "coverAssetIds"
 from
   "screenshot_topic"
   left join (
     select
-      "screenshot_topic_asset"."topicId",
+      "linked"."id" as "topicId",
+      "linked"."parentId",
       "screenshot"."assetId",
       "screenshot"."state",
       "asset"."fileCreatedAt"
     from
       "screenshot_topic_asset"
+      inner join "screenshot_topic" as "linked" on "linked"."id" = "screenshot_topic_asset"."topicId"
       inner join "screenshot" on "screenshot"."assetId" = "screenshot_topic_asset"."assetId"
       inner join "asset" on "asset"."id" = "screenshot"."assetId"
     where
       "screenshot"."isScreenshot" = $2
       and "asset"."deletedAt" is null
       and "asset"."visibility" in ($3, $4)
-  ) as "item" on "item"."topicId" = "screenshot_topic"."id"
+  ) as "item" on (
+    "item"."topicId" = "screenshot_topic"."id"
+    or "item"."parentId" = "screenshot_topic"."id"
+  )
 where
   "screenshot_topic"."ownerId" = $5
 group by
@@ -336,6 +361,28 @@ from
   "screenshot_topic"
 where
   "screenshot_topic"."id" = $1
+
+-- ScreenshotRepository.hasSubtopics
+select
+  "screenshot_topic"."id"
+from
+  "screenshot_topic"
+where
+  "screenshot_topic"."parentId" = $1
+limit
+  $2
+
+-- ScreenshotRepository.getTopicAssetIds
+select distinct
+  "screenshot_topic_asset"."assetId"
+from
+  "screenshot_topic_asset"
+  inner join "screenshot_topic" on "screenshot_topic"."id" = "screenshot_topic_asset"."topicId"
+where
+  (
+    "screenshot_topic"."id" in ($1)
+    or "screenshot_topic"."parentId" in ($2)
+  )
 
 -- ScreenshotRepository.getTopicByName
 select

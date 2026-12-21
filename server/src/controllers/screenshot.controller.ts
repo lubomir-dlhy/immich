@@ -92,7 +92,7 @@ export class ScreenshotController {
   @Authenticated({ permission: Permission.ScreenshotTopicUpdate })
   @Endpoint({
     summary: 'Update a screenshot topic',
-    description: 'Rename a topic or change its icon.',
+    description: 'Rename a topic, change its icon or move it under another top-level topic.',
     history: history(),
   })
   updateScreenshotTopic(
@@ -129,6 +129,19 @@ export class ScreenshotController {
     @Body() dto: ScreenshotTopicMergeDto,
   ): Promise<ScreenshotTopicResponseDto> {
     return this.service.mergeTopics(auth, id, dto);
+  }
+
+  @Post('topics/:id/analyze')
+  @Authenticated({ permission: Permission.ScreenshotTopicUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Analyse the screenshots of a topic again',
+    description:
+      'Queue analysis for every screenshot in the topic and its subtopics, so they are sorted into subtopics. Screenshots whose topics were edited by hand keep their topics.',
+    history: history(),
+  })
+  analyzeScreenshotTopic(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.service.analyzeTopic(auth, id);
   }
 
   @Get(':assetId')

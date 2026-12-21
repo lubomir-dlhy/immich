@@ -124,6 +124,7 @@ describe(ScreenshotService.name, () => {
       topics: [
         {
           id: screenshot.topics[0].id,
+          parentId: null,
           name: 'Dev Tools',
           icon: '🛠️',
           source: ScreenshotTopicSource.Ai,
@@ -151,6 +152,184 @@ describe(ScreenshotService.name, () => {
       { name: 'Dev Tools', count: 2 },
       { name: 'Productivity', count: 1 },
     ]);
+  });
+
+  it('should file screenshots into subtopics and count them in the parent', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const llm = await newScreenshotAsset(ctx, user.id);
+    const asr = await newScreenshotAsset(ctx, user.id);
+    const both = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, llm.id, analysis({ title: 'Chatbot', topics: ['Software & Tools > AI & LLMs'] }));
+    await analyse(context, asr.id, analysis({ title: 'Whisper', topics: ['software & tools > Speech & ASR'] }));
+    await analyse(
+      context,
+      both.id,
+      analysis({ title: 'Voice agent', topics: ['Software & Tools > AI & LLMs', 'Software & Tools > Speech & ASR'] }),
+    );
+
+    const { topics } = await sut.getOverview(auth);
+    const parent = topics.find(({ name }) => name === 'Software & Tools')!;
+    expect(topics.map(({ name, parentId, count }) => ({ name, parentId, count }))).toEqual([
+      { name: 'Software & Tools', parentId: null, count: 3 },
+      { name: 'AI & LLMs', parentId: parent.id, count: 2 },
+      { name: 'Speech & ASR', parentId: parent.id, count: 2 },
+    ]);
+    expect(parent.coverAssetIds).toHaveLength(3);
+    expect(new Set(parent.coverAssetIds)).toEqual(new Set([llm.id, asr.id, both.id]));
+
+    const inParent = await sut.search(auth, { topicId: parent.id, page: 1, size: 50 });
+    expect(inParent.items.map(({ title }) => title).toSorted()).toEqual(['Chatbot', 'Voice agent', 'Whisper']);
+
+    const speech = topics.find(({ name }) => name === 'Speech & ASR')!;
+    const inSpeech = await sut.search(auth, { topicId: speech.id, page: 1, size: 50 });
+    expect(inSpeech.items.map(({ title }) => title).toSorted()).toEqual(['Voice agent', 'Whisper']);
+
+    const bySearch = await sut.search(auth, { query: 'software', page: 1, size: 50 });
+    expect(bySearch.items).toHaveLength(3);
+
+    await expect(ctx.get(ScreenshotRepository).getTopicPaths(user.id, 80)).resolves.toEqual([
+      'Software & Tools > AI & LLMs',
+      'Software & Tools > Speech & ASR',
+    ]);
+  });
+
+  it('should move a flat topic into subtopics when re-analysed and keep the parent', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const asset = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, asset.id, analysis({ topics: ['Software & Tools'] }));
+    const {
+      topics: [flat],
+    } = await sut.getOverview(auth);
+
+    await analyse(context, asset.id, analysis({ topics: ['Software & Tools > AI & LLMs'] }), { force: true });
+
+    const { topics } = await sut.getOverview(auth);
+    expect(topics.map(({ id, name, parentId, count }) => ({ id, name, parentId, count }))).toEqual([
+      { id: expect.any(String), name: 'AI & LLMs', parentId: flat.id, count: 1 },
+      { id: flat.id, name: 'Software & Tools', parentId: null, count: 1 },
+    ]);
+    await expect(getLinks(ctx, asset.id)).resolves.toEqual([{ name: 'AI & LLMs', source: ScreenshotTopicSource.Ai }]);
+  });
+
+  it('should nest new subtopics under the top-level topic when the proposed parent is a subtopic', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const first = await newScreenshotAsset(ctx, user.id);
+    const second = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, first.id, analysis({ topics: ['Software & Tools > AI & LLMs'] }));
+    await analyse(context, second.id, analysis({ topics: ['AI & LLMs > Prompting'] }));
+
+    const { topics } = await sut.getOverview(auth);
+    const parent = topics.find(({ name }) => name === 'Software & Tools')!;
+    expect(topics.find(({ name }) => name === 'Prompting')).toMatchObject({ parentId: parent.id });
+  });
+
+  it('should drop an ai parent once its last subtopic is gone', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const asset = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, asset.id, analysis({ topics: ['Software & Tools > AI & LLMs'] }));
+    await analyse(context, asset.id, analysis({ topics: ['Food & Recipes > Baking'] }), { force: true });
+
+    const { topics } = await sut.getOverview(auth);
+    expect(topics.map(({ name }) => name)).toEqual(['Baking', 'Food & Recipes']);
+  });
+
+  it('should keep an ai parent that holds a user subtopic', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const asset = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, asset.id, analysis({ topics: ['Software & Tools > AI & LLMs'] }));
+    const { topics: before } = await sut.getOverview(auth);
+    const parent = before.find(({ name }) => name === 'Software & Tools')!;
+    await sut.createTopic(auth, { name: 'Speech & ASR', parentId: parent.id });
+    await analyse(context, asset.id, analysis({ topics: ['Food & Recipes'] }), { force: true });
+
+    const { topics } = await sut.getOverview(auth);
+    expect(topics.map(({ name }) => name).toSorted()).toEqual(['Food & Recipes', 'Software & Tools', 'Speech & ASR']);
+  });
+
+  it('should move, merge and delete parents without losing subtopics', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const llm = await newScreenshotAsset(ctx, user.id);
+    const tool = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, llm.id, analysis({ title: 'Chatbot', topics: ['Software > AI & LLMs'] }));
+    await analyse(context, tool.id, analysis({ title: 'CLI', topics: ['Dev Tools'] }));
+    const { topics: initial } = await sut.getOverview(auth);
+    const software = initial.find(({ name }) => name === 'Software')!;
+    const ai = initial.find(({ name }) => name === 'AI & LLMs')!;
+    const devTools = initial.find(({ name }) => name === 'Dev Tools')!;
+
+    await expect(sut.updateTopic(auth, software.id, { parentId: devTools.id })).rejects.toThrow('subtopics');
+    await expect(sut.updateTopic(auth, devTools.id, { parentId: ai.id })).rejects.toThrow('top-level');
+
+    await expect(sut.updateTopic(auth, devTools.id, { parentId: software.id })).resolves.toMatchObject({
+      parentId: software.id,
+    });
+    await expect(sut.getOverview(auth)).resolves.toMatchObject({
+      topics: expect.arrayContaining([expect.objectContaining({ id: software.id, count: 2 })]),
+    });
+
+    const target = await sut.createTopic(auth, { name: 'Software & Tools', icon: '🛠️' });
+    await sut.mergeTopics(auth, target.id, { ids: [software.id] });
+    const { topics: merged } = await sut.getOverview(auth);
+    expect(merged.map(({ name, parentId }) => ({ name, parentId }))).toEqual([
+      { name: 'Software & Tools', parentId: null },
+      { name: 'AI & LLMs', parentId: target.id },
+      { name: 'Dev Tools', parentId: target.id },
+    ]);
+    expect(merged[0].count).toBe(2);
+
+    await sut.deleteTopic(auth, target.id);
+    const { topics: remaining } = await sut.getOverview(auth);
+    expect(remaining.map(({ name, parentId }) => ({ name, parentId }))).toEqual([
+      { name: 'AI & LLMs', parentId: null },
+      { name: 'Dev Tools', parentId: null },
+    ]);
+    await expect(sut.search(auth, { query: 'software', page: 1, size: 50 })).resolves.toMatchObject({ items: [] });
+  });
+
+  it('should queue every screenshot of a topic and its subtopics for re-analysis', async () => {
+    const context = setup();
+    const { sut, ctx } = context;
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const direct = await newScreenshotAsset(ctx, user.id);
+    const nested = await newScreenshotAsset(ctx, user.id);
+    const other = await newScreenshotAsset(ctx, user.id);
+
+    await analyse(context, direct.id, analysis({ topics: ['Software & Tools'] }));
+    await analyse(context, nested.id, analysis({ topics: ['Software & Tools > AI & LLMs'] }));
+    await analyse(context, other.id, analysis({ topics: ['Cooking'] }));
+    const { topics: before } = await sut.getOverview(auth);
+    const parent = before.find(({ name }) => name === 'Software & Tools')!;
+
+    ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    await sut.analyzeTopic(auth, parent.id);
+
+    const queued = ctx.getMock(JobRepository).queueAll.mock.calls.at(-1)![0];
+    expect(queued.map(({ data }) => (data as { id: string }).id).toSorted()).toEqual([direct.id, nested.id].toSorted());
   });
 
   it('should not re-run a finished analysis unless forced', async () => {

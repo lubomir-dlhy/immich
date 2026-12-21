@@ -4,6 +4,7 @@ import { QueryKeys } from '#lib/queries/query-keys.ts';
 import { patchScreenshotData, updateScreenshotCacheEntry } from '#lib/utils/screenshot-utils.ts';
 import {
   analyzeScreenshot,
+  analyzeScreenshotTopic,
   createScreenshotTopic,
   deleteAssets,
   deleteScreenshotTopic,
@@ -107,6 +108,14 @@ export const analyzeScreenshotMutation = () =>
   asMutation(analyzeScreenshot, {
     meta: {
       success: { toast: 'screenshot_analysis_queued' },
+      error: { toast: 'errors.unable_to_analyse_screenshot' },
+    },
+  });
+
+export const analyzeScreenshotTopicMutation = () =>
+  asMutation(analyzeScreenshotTopic, {
+    meta: {
+      success: { toast: 'screenshot_topic_analysis_queued' },
       error: { toast: 'errors.unable_to_analyse_screenshot' },
     },
   });

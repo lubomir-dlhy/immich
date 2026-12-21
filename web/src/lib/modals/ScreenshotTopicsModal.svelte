@@ -5,6 +5,7 @@
     getScreenshotOverviewQuery,
     setScreenshotTopicsMutation,
   } from '#lib/queries/screenshot.query.ts';
+  import { sortTopicsAsTree } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotResponseDto } from '@immich/sdk';
   import { Button, Checkbox, FormModal, Input, Label, Text } from '@immich/ui';
   import { mdiPlus, mdiShapeOutline } from '@mdi/js';
@@ -19,7 +20,7 @@
   const { screenshot, onClose }: Props = $props();
 
   const overviewQuery = createQuery(getScreenshotOverviewQuery);
-  const availableTopics = $derived(overviewQuery.data?.topics ?? screenshot.topics);
+  const availableTopics = $derived(sortTopicsAsTree(overviewQuery.data?.topics ?? screenshot.topics));
   const selectedIds = new SvelteSet(screenshot.topics.map(({ id }) => id));
   let newTopicName = $state('');
   let creating = $state(false);
@@ -66,7 +67,7 @@
   <div class="flex max-h-72 flex-col gap-1 overflow-y-auto">
     {#each availableTopics as topic (topic.id)}
       {const id = `screenshot-topic-${topic.id}`}
-      <div class="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-light-100">
+      <div class={['flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-light-100', topic.parentId && 'ms-6']}>
         <Checkbox
           {id}
           size="small"

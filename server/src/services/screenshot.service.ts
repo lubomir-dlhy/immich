@@ -45,7 +45,7 @@ export const SCREENSHOT_ANALYSIS_PROMPT = {
   system:
     'You analyse one image from a personal photo library. Decide whether it is a screenshot or other saved digital content (full screen or cropped: app UI, web page, social post, chat, code, document, map, slide, quote graphic, infographic). Photos of the real world, even of a screen, are not. Reply with JSON only.',
   instructions:
-    'Return {"isScreenshot":bool,"confidence":0-1,"kind":one of [social_post,article,chat,code,product,place,recipe,video,document,quote,tool,other],"title":str,"summary":str,"topics":[1-2 str],"newTopicIcon":one emoji,"tags":[str],"keyPoints":[str],"links":[str],"language":ISO 639-1}. Topics are broad shelves that collect many screenshots, not a description of this one: reuse an existing topic whenever it is even roughly related. Only if none fits, propose a broad English topic of 1-3 words in Title Case, such as Software & Tools, Food & Recipes, Personal Finance, Health & Fitness, Travel & Places, Shopping, Home & Energy, Outdoors, Ideas & Inspiration. Never put product, brand, place or person names in a topic; they belong in tags. Title, summary and keyPoints in the language of the content. Max 5 keyPoints, max 8 tags. links: URLs or domains visible in the image.',
+    'Return {"isScreenshot":bool,"confidence":0-1,"kind":one of [social_post,article,chat,code,product,place,recipe,video,document,quote,tool,other],"title":str,"summary":str,"topics":[1-2 str],"newTopicIcon":one emoji,"tags":[str],"keyPoints":[str],"links":[str],"language":ISO 639-1}. Each topic is a path "Shelf > Subtopic". A shelf is a broad area that collects many screenshots, such as Software & Tools, Food & Recipes, Personal Finance, Health & Fitness, Travel & Places, Shopping, Home & Energy, Outdoors, Ideas & Inspiration. A subtopic is a narrower field inside it that still collects many screenshots, such as Software & Tools > AI & LLMs, Software & Tools > Speech & ASR, Software & Tools > Developer Tools, Software & Tools > Design Tools, Food & Recipes > Baking. Topics are not a description of this screenshot: reuse an existing topic whenever it is even roughly related, and an existing shelf whenever possible. Only if none fits, propose a new one in English, 1-3 words per level in Title Case. Never put product, brand, place or person names in a topic; they belong in tags. Title, summary and keyPoints in the language of the content. Max 5 keyPoints, max 8 tags. links: URLs or domains visible in the image.',
 };
 
 const SCREENSHOT_FILE_NAME =
@@ -69,8 +69,8 @@ type CandidateAsset = {
 export const isScreenshotCandidate = ({ make, model, originalFileName, description }: CandidateAsset) =>
   (!make && !model) || SCREENSHOT_FILE_NAME.test(originalFileName) || /screenshot/i.test(description ?? '');
 
-export const buildScreenshotPrompt = (topicNames: string[]) =>
-  `Existing topics: ${JSON.stringify(topicNames)}\n${SCREENSHOT_ANALYSIS_PROMPT.instructions}`;
+export const buildScreenshotPrompt = (topicPaths: string[]) =>
+  `Existing topics: ${JSON.stringify(topicPaths)}\n${SCREENSHOT_ANALYSIS_PROMPT.instructions}`;
 
 const toTrimmedString = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
@@ -123,6 +123,42 @@ const toLanguage = (value: string) => {
   return match ? match[1] : null;
 };
 
+export type ScreenshotTopicPath = { name: string; parent: string | null };
+
+const TOPIC_PATH_SEPARATOR = /\s*[>›»]\s*/;
+
+const toTopicPaths = (values: string[]) => {
+  const paths = values.flatMap((value): ScreenshotTopicPath[] => {
+    const levels = value
+      .split(TOPIC_PATH_SEPARATOR)
+      .map((level) => level.trim().slice(0, 60))
+      .filter(Boolean);
+    if (levels.length === 0) {
+      return [];
+    }
+
+    const name = levels.at(-1)!;
+    const parent = levels.length > 1 ? levels[0] : null;
+    return [{ name, parent: parent && parent.toLowerCase() !== name.toLowerCase() ? parent : null }];
+  });
+
+  const parents = new Set(paths.map(({ parent }) => parent?.toLowerCase()));
+  const seen = new Set<string>();
+  const result: ScreenshotTopicPath[] = [];
+  for (const path of paths) {
+    const key = path.name.toLowerCase();
+    if (seen.has(key) || (!path.parent && parents.has(key))) {
+      continue;
+    }
+    seen.add(key);
+    result.push(path);
+    if (result.length >= MAX_TOPICS) {
+      break;
+    }
+  }
+  return result;
+};
+
 const toKind = (value: string) => {
   const kind = value.toLowerCase().replaceAll(/[\s-]+/g, '_');
   return (Object.values(ScreenshotKind) as string[]).includes(kind) ? (kind as ScreenshotKind) : ScreenshotKind.Other;
@@ -134,7 +170,7 @@ export type ScreenshotAnalysis = {
   kind: ScreenshotKind;
   title: string;
   summary: string;
-  topics: string[];
+  topics: ScreenshotTopicPath[];
   newTopicIcon: string | null;
   tags: string[];
   keyPoints: string[];
@@ -181,10 +217,7 @@ export const parseScreenshotAnalysis = (content: string): ScreenshotAnalysisPars
       kind: toKind(analysis.kind),
       title: analysis.title.slice(0, 200),
       summary: analysis.summary.slice(0, 2000),
-      topics: uniqueCaseInsensitive(
-        analysis.topics.map((topic) => topic.slice(0, 60)),
-        MAX_TOPICS,
-      ),
+      topics: toTopicPaths(analysis.topics),
       newTopicIcon: analysis.newTopicIcon ? analysis.newTopicIcon.slice(0, 16) : null,
       tags: uniqueCaseInsensitive(
         analysis.tags.map((tag) => tag.replace(/^#+/, '').trim()),
@@ -317,13 +350,26 @@ export class ScreenshotService extends BaseService {
     });
   }
 
-  async createTopic(auth: AuthDto, { name, icon }: ScreenshotTopicCreateDto): Promise<ScreenshotTopicResponseDto> {
+  async createTopic(
+    auth: AuthDto,
+    { name, icon, parentId }: ScreenshotTopicCreateDto,
+  ): Promise<ScreenshotTopicResponseDto> {
     if (await this.screenshotRepository.getTopicByName(auth.user.id, name)) {
       throw new BadRequestException(DUPLICATE_TOPIC_MESSAGE);
     }
 
+    if (parentId) {
+      await this.requireParentTopic(auth, parentId);
+    }
+
     const topic = await this.screenshotRepository
-      .createTopic({ ownerId: auth.user.id, name, icon: icon ?? null, source: ScreenshotTopicSource.User })
+      .createTopic({
+        ownerId: auth.user.id,
+        parentId: parentId ?? null,
+        name,
+        icon: icon ?? null,
+        source: ScreenshotTopicSource.User,
+      })
       .catch(rethrowDuplicateTopic);
     this.sendChanged(auth);
 
@@ -340,10 +386,21 @@ export class ScreenshotService extends BaseService {
       }
     }
 
+    if (dto.parentId) {
+      if (dto.parentId === id) {
+        throw new BadRequestException('A topic cannot be its own subtopic');
+      }
+      await this.requireParentTopic(auth, dto.parentId);
+      if (await this.screenshotRepository.hasSubtopics(id)) {
+        throw new BadRequestException('A topic with subtopics cannot become a subtopic');
+      }
+    }
+
     await this.screenshotRepository
       .updateTopic(id, {
         ...(dto.name !== undefined && { name: dto.name }),
         ...(dto.icon !== undefined && { icon: dto.icon }),
+        ...(dto.parentId !== undefined && { parentId: dto.parentId }),
         source: ScreenshotTopicSource.User,
       })
       .catch(rethrowDuplicateTopic);
@@ -371,6 +428,19 @@ export class ScreenshotService extends BaseService {
     this.sendChanged(auth);
 
     return this.getTopicResponse(auth.user.id, id);
+  }
+
+  async analyzeTopic(auth: AuthDto, id: string): Promise<void> {
+    await this.requireAccess({ auth, permission: Permission.ScreenshotTopicUpdate, ids: [id] });
+    const { screenshotAnalysis } = await this.getConfig({ withCache: true });
+    if (!screenshotAnalysis.enabled) {
+      throw new BadRequestException('Screenshot analysis is disabled');
+    }
+
+    const assetIds = await this.screenshotRepository.getTopicAssetIds(id);
+    await this.jobRepository.queueAll(
+      assetIds.map((assetId) => ({ name: JobName.ScreenshotAnalysis, data: { id: assetId, force: true } })),
+    );
   }
 
   @OnJob({ name: JobName.ScreenshotAnalysisQueueAll, queue: QueueName.ScreenshotAnalysis })
@@ -429,9 +499,9 @@ export class ScreenshotService extends BaseService {
       return JobStatus.Success;
     }
 
-    const [image, topicNames] = await Promise.all([
+    const [image, topicPaths] = await Promise.all([
       this.storageRepository.readFile(asset.previewFile),
-      this.screenshotRepository.getTopicNames(asset.ownerId, MAX_PROMPT_TOPICS),
+      this.screenshotRepository.getTopicPaths(asset.ownerId, MAX_PROMPT_TOPICS),
     ]);
 
     let result;
@@ -446,7 +516,7 @@ export class ScreenshotService extends BaseService {
           {
             role: 'user',
             content: [
-              { type: 'text', text: buildScreenshotPrompt(topicNames) },
+              { type: 'text', text: buildScreenshotPrompt(topicPaths) },
               {
                 type: 'image_url',
                 image_url: { url: `data:${mimeTypes.lookup(asset.previewFile)};base64,${image.toString('base64')}` },
@@ -468,7 +538,9 @@ export class ScreenshotService extends BaseService {
     }
 
     const { analysis } = parsed;
-    const topics = analysis.isScreenshot ? analysis.topics.map((name) => ({ name, icon: analysis.newTopicIcon })) : [];
+    const topics = analysis.isScreenshot
+      ? analysis.topics.map((topic) => ({ ...topic, icon: analysis.newTopicIcon }))
+      : [];
 
     await this.screenshotRepository.saveAnalysis(
       {
@@ -506,6 +578,14 @@ export class ScreenshotService extends BaseService {
       `Screenshot analysis failed for asset ${id}: category=${category} status=${status ?? 'none'} model=${model ?? 'unknown'}`,
     );
     return JobStatus.Failed;
+  }
+
+  private async requireParentTopic(auth: AuthDto, parentId: string) {
+    await this.requireAccess({ auth, permission: Permission.ScreenshotTopicUpdate, ids: [parentId] });
+    const parent = await this.screenshotRepository.getTopic(parentId);
+    if (!parent || parent.parentId) {
+      throw new BadRequestException('Subtopics can only be added to a top-level topic');
+    }
   }
 
   private async findOrFail(ownerId: string, assetId: string) {

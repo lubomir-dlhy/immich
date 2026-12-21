@@ -45,7 +45,7 @@ const validResponse = {
   kind: 'recipe',
   title: 'Pasta carbonara',
   summary: 'A recipe for carbonara.',
-  topics: ['Cooking'],
+  topics: ['Food & Recipes > Cooking'],
   newTopicIcon: '🍝',
   tags: ['pasta', 'dinner'],
   keyPoints: ['Use guanciale'],
@@ -132,7 +132,7 @@ describe(ScreenshotService.name, () => {
           kind: ScreenshotKind.Recipe,
           title: 'Pasta carbonara',
           summary: 'A recipe for carbonara.',
-          topics: ['Cooking'],
+          topics: [{ name: 'Cooking', parent: 'Food & Recipes' }],
           newTopicIcon: '🍝',
           tags: ['pasta', 'dinner'],
           keyPoints: ['Use guanciale'],
@@ -166,12 +166,56 @@ describe(ScreenshotService.name, () => {
           kind: ScreenshotKind.SocialPost,
           title: 'Title',
           summary: '42',
-          topics: ['Tools', 'Design'],
+          topics: [
+            { name: 'Tools', parent: null },
+            { name: 'Design', parent: null },
+          ],
           newTopicIcon: null,
           tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
           keyPoints: ['1', '2', '3', '4', '5'],
           links: ['a.com', 'b.com'],
           language: 'en',
+        },
+      });
+    });
+
+    it('should parse topic paths into subtopics', () => {
+      const result = parseScreenshotAnalysis(
+        JSON.stringify({
+          ...validResponse,
+          topics: ['Software & Tools > AI & LLMs', 'Software & Tools › Speech & ASR', 'Extra > Third'],
+        }),
+      );
+
+      expect(result).toMatchObject({
+        analysis: {
+          topics: [
+            { name: 'AI & LLMs', parent: 'Software & Tools' },
+            { name: 'Speech & ASR', parent: 'Software & Tools' },
+          ],
+        },
+      });
+    });
+
+    it('should drop a top-level topic that is also the parent of another topic', () => {
+      const result = parseScreenshotAnalysis(
+        JSON.stringify({ ...validResponse, topics: ['Software & Tools', 'software & tools > AI & LLMs'] }),
+      );
+
+      expect(result).toMatchObject({ analysis: { topics: [{ name: 'AI & LLMs', parent: 'software & tools' }] } });
+    });
+
+    it('should treat a subtopic named like its parent as a top-level topic', () => {
+      const result = parseScreenshotAnalysis(
+        JSON.stringify({ ...validResponse, topics: ['Shopping > Shopping', ' > Travel > '] }),
+      );
+
+      expect(result).toMatchObject({
+        analysis: {
+          topics: [
+            { name: 'Shopping', parent: null },
+            { name: 'Travel', parent: null },
+          ],
         },
       });
     });
@@ -229,7 +273,7 @@ describe(ScreenshotService.name, () => {
     beforeEach(() => {
       mocks.systemMetadata.get.mockResolvedValue(enabledConfig);
       mocks.screenshot.getAssetForAnalysis.mockResolvedValue(analysisAsset({}));
-      mocks.screenshot.getTopicNames.mockResolvedValue(['Cooking', 'Tools']);
+      mocks.screenshot.getTopicPaths.mockResolvedValue(['Food & Recipes > Cooking', 'Tools']);
       mocks.screenshot.saveAnalysis.mockResolvedValue();
       mocks.storage.readFile.mockResolvedValue(Buffer.from('image'));
       mocks.screenshot.markAnalyzed.mockResolvedValue();
@@ -332,7 +376,7 @@ describe(ScreenshotService.name, () => {
       await expect(sut.handleScreenshotAnalysis({ id: 'asset-1' })).resolves.toBe(JobStatus.Success);
 
       expect(mocks.storage.readFile).toHaveBeenCalledWith('/data/thumbs/user-1/asset-1-preview.jpeg');
-      expect(mocks.screenshot.getTopicNames).toHaveBeenCalledWith('user-1', 80);
+      expect(mocks.screenshot.getTopicPaths).toHaveBeenCalledWith('user-1', 80);
       expect(mocks.screenshotAnalysis.complete).toHaveBeenCalledWith({
         url: 'http://router:8080/v1',
         apiKey: 'secret-key',
@@ -343,7 +387,7 @@ describe(ScreenshotService.name, () => {
           {
             role: 'user',
             content: [
-              { type: 'text', text: expect.stringContaining('Existing topics: ["Cooking","Tools"]') },
+              { type: 'text', text: expect.stringContaining('Existing topics: ["Food & Recipes > Cooking","Tools"]') },
               {
                 type: 'image_url',
                 image_url: { url: `data:image/jpeg;base64,${Buffer.from('image').toString('base64')}` },
@@ -368,7 +412,7 @@ describe(ScreenshotService.name, () => {
           model: 'served-model',
           analyzedAt: expect.any(Date),
         },
-        [{ name: 'Cooking', icon: '🍝' }],
+        [{ name: 'Cooking', parent: 'Food & Recipes', icon: '🍝' }],
       );
       expect(mocks.screenshot.markAnalyzed).toHaveBeenCalledWith('asset-1');
       expect(mocks.screenshot.recordFailure).not.toHaveBeenCalled();
@@ -425,12 +469,13 @@ describe(ScreenshotService.name, () => {
       mocks.screenshot.getTopicsWithCounts.mockResolvedValue([
         {
           id: 'topic-1',
+          parentId: null,
           name: 'Cooking',
           icon: '🍝',
           source: ScreenshotTopicSource.Ai,
           count: 5,
           inboxCount: 3,
-          coverAssetIds: ['asset-1'],
+          coverAssetIds: ['asset-1', 'asset-1', 'asset-2', 'asset-3', 'asset-4'],
         },
       ]);
 
@@ -440,12 +485,13 @@ describe(ScreenshotService.name, () => {
         topics: [
           {
             id: 'topic-1',
+            parentId: null,
             name: 'Cooking',
             icon: '🍝',
             source: ScreenshotTopicSource.Ai,
             count: 5,
             inboxCount: 3,
-            coverAssetIds: ['asset-1'],
+            coverAssetIds: ['asset-1', 'asset-2', 'asset-3'],
           },
         ],
       });
@@ -619,6 +665,49 @@ describe(ScreenshotService.name, () => {
 
       await expect(sut.createTopic(factory.auth(), { name: 'Cooking' })).rejects.toThrow('connection lost');
     });
+
+    it('should create a subtopic under a top-level topic', async () => {
+      const parentId = newUuid();
+      mocks.screenshot.getTopicByName.mockResolvedValue(void 0);
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([parentId]));
+      mocks.screenshot.getTopic.mockResolvedValue({ id: parentId, parentId: null } as any);
+      mocks.screenshot.createTopic.mockResolvedValue({
+        id: 'topic-2',
+        parentId,
+        name: 'Speech & ASR',
+        icon: null,
+        source: ScreenshotTopicSource.User,
+      } as any);
+
+      await expect(sut.createTopic(factory.auth(), { name: 'Speech & ASR', parentId })).resolves.toMatchObject({
+        id: 'topic-2',
+        parentId,
+      });
+      expect(mocks.screenshot.createTopic).toHaveBeenCalledWith(expect.objectContaining({ parentId }));
+    });
+
+    it('should reject a parent that is itself a subtopic', async () => {
+      const parentId = newUuid();
+      mocks.screenshot.getTopicByName.mockResolvedValue(void 0);
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([parentId]));
+      mocks.screenshot.getTopic.mockResolvedValue({ id: parentId, parentId: newUuid() } as any);
+
+      await expect(sut.createTopic(factory.auth(), { name: 'Deep', parentId })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.screenshot.createTopic).not.toHaveBeenCalled();
+    });
+
+    it('should reject a parent of another user', async () => {
+      const parentId = newUuid();
+      mocks.screenshot.getTopicByName.mockResolvedValue(void 0);
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set());
+
+      await expect(sut.createTopic(factory.auth(), { name: 'Deep', parentId })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.screenshot.createTopic).not.toHaveBeenCalled();
+    });
   });
 
   describe('updateTopic', () => {
@@ -633,6 +722,77 @@ describe(ScreenshotService.name, () => {
       await expect(sut.updateTopic(factory.auth(), id, { name: 'Cooking' })).rejects.toThrow(
         new BadRequestException('A topic with that name already exists'),
       );
+    });
+  });
+
+  describe('updateTopic parent', () => {
+    it('should reject making a topic its own subtopic', async () => {
+      const id = newUuid();
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([id]));
+
+      await expect(sut.updateTopic(factory.auth(), id, { parentId: id })).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.screenshot.updateTopic).not.toHaveBeenCalled();
+    });
+
+    it('should reject moving a topic that has subtopics', async () => {
+      const id = newUuid();
+      const parentId = newUuid();
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([id, parentId]));
+      mocks.screenshot.getTopic.mockResolvedValue({ id: parentId, parentId: null } as any);
+      mocks.screenshot.hasSubtopics.mockResolvedValue(true);
+
+      await expect(sut.updateTopic(factory.auth(), id, { parentId })).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.screenshot.updateTopic).not.toHaveBeenCalled();
+    });
+
+    it('should move a topic to the top level', async () => {
+      const id = newUuid();
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      mocks.screenshot.updateTopic.mockResolvedValue({} as any);
+      mocks.screenshot.getTopicsWithCounts.mockResolvedValue([
+        {
+          id,
+          parentId: null,
+          name: 'AI',
+          icon: null,
+          source: ScreenshotTopicSource.User,
+          count: 0,
+          inboxCount: 0,
+          coverAssetIds: [],
+        },
+      ]);
+
+      await expect(sut.updateTopic(factory.auth(), id, { parentId: null })).resolves.toMatchObject({ parentId: null });
+      expect(mocks.screenshot.updateTopic).toHaveBeenCalledWith(id, {
+        parentId: null,
+        source: ScreenshotTopicSource.User,
+      });
+    });
+  });
+
+  describe('analyzeTopic', () => {
+    it('should reject when analysis is disabled', async () => {
+      const id = newUuid();
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([id]));
+
+      await expect(sut.analyzeTopic(factory.auth(), id)).rejects.toBeInstanceOf(BadRequestException);
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('should queue a forced analysis for every screenshot in the topic', async () => {
+      const id = newUuid();
+      mocks.systemMetadata.get.mockResolvedValue(enabledConfig);
+      mocks.access.screenshotTopic.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      mocks.screenshot.getTopicAssetIds.mockResolvedValue(['asset-1', 'asset-2']);
+      mocks.job.queueAll.mockResolvedValue();
+
+      await sut.analyzeTopic(factory.auth(), id);
+
+      expect(mocks.screenshot.getTopicAssetIds).toHaveBeenCalledWith(id);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.ScreenshotAnalysis, data: { id: 'asset-1', force: true } },
+        { name: JobName.ScreenshotAnalysis, data: { id: 'asset-2', force: true } },
+      ]);
     });
   });
 

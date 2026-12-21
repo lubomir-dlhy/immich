@@ -9,12 +9,23 @@
     count: number;
     inboxCount?: number;
     coverAssetIds?: string[];
+    subtopicCount?: number;
     selected: boolean;
     menuItems?: ActionItem[];
     onSelect: () => void;
   };
 
-  const { name, icon, count, inboxCount = 0, coverAssetIds = [], selected, menuItems = [], onSelect }: Props = $props();
+  const {
+    name,
+    icon,
+    count,
+    inboxCount = 0,
+    coverAssetIds = [],
+    subtopicCount = 0,
+    selected,
+    menuItems = [],
+    onSelect,
+  }: Props = $props();
 
   const covers = $derived(coverAssetIds.slice(0, 3));
   const coverPlacement = [
@@ -56,6 +67,11 @@
 
   <div class="pointer-events-none relative min-w-0">
     <p class={['truncate text-sm font-medium', selected ? 'text-primary' : 'text-dark']}>{name}</p>
+    {#if subtopicCount > 0}
+      <p class="truncate text-xs text-light-600">
+        {$t('subtopics_count', { values: { count: subtopicCount } })}
+      </p>
+    {/if}
     <p class="flex items-center gap-1.5 text-xs text-light-600">
       <span class="tabular-nums">{$t('items_count', { values: { count } })}</span>
       {#if inboxCount > 0}

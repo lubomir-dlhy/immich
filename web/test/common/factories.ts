@@ -357,6 +357,7 @@ const screenshot = (overrides: Partial<ScreenshotResponseDto> = {}): ScreenshotR
 
 const screenshotTopic = (overrides: Partial<ScreenshotTopicResponseDto> = {}): ScreenshotTopicResponseDto => ({
   id: crypto.randomUUID(),
+  parentId: null,
   name: `Topic ${screenshotIndex++}`,
   icon: '📚',
   source: ScreenshotTopicSource.Ai,

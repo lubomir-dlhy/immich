@@ -2,7 +2,7 @@ import { Route } from '#lib/route.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import type { Mock } from '#test/unit/mocks/mock.ts';
-import { ScreenshotState, type ScreenshotResponseDto } from '@immich/sdk';
+import { ScreenshotState, type ScreenshotResponseDto, type ScreenshotTopicResponseDto } from '@immich/sdk';
 import { expect } from 'vitest';
 import { page } from 'vitest/browser';
 import Page from './+page.svelte';
@@ -13,19 +13,24 @@ const tools = factory.screenshotTopic({ name: 'Dev Tools', icon: '🛠️', coun
 
 const card = (title: string) => page.getByRole('article', { name: title });
 
-const setup = (api: Mock['api'], screenshots: ScreenshotResponseDto[]) => {
+const setup = (
+  api: Mock['api'],
+  screenshots: ScreenshotResponseDto[],
+  topics: ScreenshotTopicResponseDto[] = [recipes, tools],
+) => {
   const counts = { inbox: 0, later: 0, done: 0, archived: 0, total: screenshots.length };
   for (const { state } of screenshots) {
     counts[state]++;
   }
   api.on({
-    getScreenshotOverview: () => ({ json: factory.screenshotOverview({ counts, topics: [recipes, tools] }) }),
+    getScreenshotOverview: () => ({ json: factory.screenshotOverview({ counts, topics }) }),
     searchScreenshots: ({ params }) => ({
       json: {
         items: screenshots.filter(
           (screenshot) =>
             screenshot.state === (params?.state ?? ScreenshotState.Inbox) &&
-            (!params?.topicId || screenshot.topics.some(({ id }) => id === params.topicId)),
+            (!params?.topicId ||
+              screenshot.topics.some(({ id, parentId }) => id === params.topicId || parentId === params.topicId)),
         ),
         hasNextPage: false,
       },
@@ -52,7 +57,7 @@ test('renders screenshots with their analysis, topics and links', async ({ api, 
       keyPoints: ['Use San Marzano tomatoes', 'Finish with basil'],
       links: ['example.com/pasta', 'javascript:alert(1)'],
       tags: ['pasta'],
-      topics: [{ id: recipes.id, name: recipes.name, icon: recipes.icon }],
+      topics: [{ id: recipes.id, name: recipes.name, icon: recipes.icon, parentId: null }],
     }),
   ]);
   await router.goto(Route.screenshots());
@@ -127,8 +132,14 @@ test('removes a screenshot without deleting the image', async ({ api, router, re
 
 test('selecting a topic filters the list through the url', async ({ api, router, render, settle }) => {
   setup(api, [
-    factory.screenshot({ title: 'Pasta', topics: [{ id: recipes.id, name: recipes.name, icon: recipes.icon }] }),
-    factory.screenshot({ title: 'Ripgrep', topics: [{ id: tools.id, name: tools.name, icon: tools.icon }] }),
+    factory.screenshot({
+      title: 'Pasta',
+      topics: [{ id: recipes.id, name: recipes.name, icon: recipes.icon, parentId: null }],
+    }),
+    factory.screenshot({
+      title: 'Ripgrep',
+      topics: [{ id: tools.id, name: tools.name, icon: tools.icon, parentId: null }],
+    }),
   ]);
   await router.goto(Route.screenshots());
   await render(Page, load);
@@ -139,6 +150,43 @@ test('selecting a topic filters the list through the url', async ({ api, router,
   expect(router.url.searchParams.get('topic')).toBe(recipes.id);
   await expect.element(card('Pasta')).toBeVisible();
   await expect.element(card('Ripgrep')).not.toBeInTheDocument();
+});
+
+test('shows the subtopics of the selected topic and filters by them', async ({ api, router, render, settle }) => {
+  const software = factory.screenshotTopic({ name: 'Software & Tools', icon: '🛠️', count: 2 });
+  const llm = factory.screenshotTopic({ name: 'AI & LLMs', icon: '🤖', parentId: software.id, count: 1 });
+  const asr = factory.screenshotTopic({ name: 'Speech & ASR', icon: '🎙️', parentId: software.id, count: 1 });
+  const summary = ({ id, name, icon, parentId }: ScreenshotTopicResponseDto) => ({ id, name, icon, parentId });
+  setup(
+    api,
+    [
+      factory.screenshot({ title: 'Chatbot', topics: [summary(llm)] }),
+      factory.screenshot({ title: 'Whisper', topics: [summary(asr)] }),
+    ],
+    [software, llm, asr],
+  );
+  await router.goto(Route.screenshots());
+  await render(Page, load);
+
+  await expect.element(card('Chatbot')).toBeVisible();
+  expect(page.getByRole('button', { name: 'screenshot_topic_filter' }).elements()).toHaveLength(2);
+  await expect.element(page.getByTestId('screenshot-subtopics')).not.toBeInTheDocument();
+
+  await page.getByRole('button', { name: 'screenshot_topic_filter' }).nth(1).click();
+  await settle();
+
+  const subtopics = page.getByTestId('screenshot-subtopics');
+  await expect.element(subtopics.getByRole('button', { name: /Speech & ASR/ })).toBeVisible();
+  await expect.element(card('Chatbot')).toBeVisible();
+  await expect.element(card('Whisper')).toBeVisible();
+
+  await subtopics.getByRole('button', { name: /Speech & ASR/ }).click();
+  await settle();
+
+  expect(router.url.searchParams.get('topic')).toBe(asr.id);
+  await expect.element(card('Whisper')).toBeVisible();
+  await expect.element(card('Chatbot')).not.toBeInTheDocument();
+  await expect.element(subtopics).toBeVisible();
 });
 
 test('shows inbox zero when everything has been sorted', async ({ api, router, render }) => {

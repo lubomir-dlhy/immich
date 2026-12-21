@@ -5,6 +5,7 @@ import ScreenshotTopicsModal from '#lib/modals/ScreenshotTopicsModal.svelte';
 import { executeMutation } from '#lib/queries/client.ts';
 import {
   analyzeScreenshotMutation,
+  analyzeScreenshotTopicMutation,
   deleteScreenshotTopicMutation,
   removeScreenshotMutation,
   restoreTrashedScreenshotMutation,
@@ -27,12 +28,15 @@ import {
   mdiCheck,
   mdiDeleteOutline,
   mdiEmoticonOutline,
+  mdiFileTreeOutline,
+  mdiFolderMoveOutline,
   mdiImageRemoveOutline,
   mdiInboxArrowDownOutline,
   mdiPencilOutline,
   mdiPlus,
   mdiRefresh,
   mdiShapeOutline,
+  mdiSortVariant,
   mdiTrashCanOutline,
 } from '@mdi/js';
 import type { MessageFormatter } from 'svelte-i18n';
@@ -185,6 +189,33 @@ export const getScreenshotTopicActions = (
     onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
   };
 
+  const AddSubtopic: ActionItem = {
+    title: $t('new_screenshot_subtopic'),
+    icon: mdiFileTreeOutline,
+    $if: () => !topic.parentId,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, { parentId: topic.id }),
+  };
+
+  const Move: ActionItem = {
+    title: $t('move_to'),
+    icon: mdiFolderMoveOutline,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
+  };
+
+  const SortIntoSubtopics: ActionItem = {
+    title: $t('sort_into_subtopics'),
+    icon: mdiSortVariant,
+    $if: () => !topic.parentId && topic.count > 0,
+    onAction: () =>
+      executeMutation(analyzeScreenshotTopicMutation, [{ id: topic.id }], {
+        confirm: {
+          title: $t('sort_into_subtopics'),
+          prompt: $t('sort_into_subtopics_prompt', { values: { name: topic.name, count: topic.count } }),
+          confirmText: $t('sort_into_subtopics_confirm'),
+        },
+      }),
+  };
+
   const Merge: ActionItem = {
     title: $t('merge_into'),
     icon: mdiCallMerge,
@@ -204,14 +235,16 @@ export const getScreenshotTopicActions = (
       executeMutation(deleteScreenshotTopicMutation, [{ id: topic.id }], {
         confirm: {
           title: $t('delete_screenshot_topic'),
-          prompt: $t('delete_screenshot_topic_prompt', { values: { name: topic.name } }),
+          prompt: topics.some(({ parentId }) => parentId === topic.id)
+            ? $t('delete_screenshot_topic_with_subtopics_prompt', { values: { name: topic.name } })
+            : $t('delete_screenshot_topic_prompt', { values: { name: topic.name } }),
           confirmText: $t('delete'),
         },
         onSuccess: () => onDelete?.(),
       }),
   };
 
-  return { Rename, ChangeIcon, Merge, Delete };
+  return { Rename, ChangeIcon, AddSubtopic, Move, SortIntoSubtopics, Merge, Delete };
 };
 
 export const getScreenshotTopicListActions = ($t: MessageFormatter) => {
