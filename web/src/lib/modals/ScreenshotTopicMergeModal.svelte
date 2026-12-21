@@ -1,6 +1,7 @@
 <script lang="ts">
   import { executeMutation } from '#lib/queries/client.ts';
   import { mergeScreenshotTopicsMutation } from '#lib/queries/screenshot.query.ts';
+  import { sortTopicsAsTree } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotTopicResponseDto } from '@immich/sdk';
   import { FormModal, Text } from '@immich/ui';
   import { mdiCallMerge } from '@mdi/js';
@@ -43,11 +44,12 @@
   </Text>
 
   <div class="flex max-h-72 flex-col gap-1 overflow-y-auto" role="radiogroup" aria-label={$t('merge_into')}>
-    {#each candidates as topic (topic.id)}
+    {#each sortTopicsAsTree(candidates) as topic (topic.id)}
       <label
         class={[
           'flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-light-100 has-focus-visible:ring-2 has-focus-visible:ring-primary',
           targetId === topic.id && 'bg-primary/10',
+          candidates.some(({ id }) => id === topic.parentId) && 'ms-6',
         ]}
       >
         <input type="radio" class="sr-only" name="merge-target" value={topic.id} bind:group={targetId} />

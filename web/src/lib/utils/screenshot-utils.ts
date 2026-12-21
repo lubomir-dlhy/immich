@@ -31,7 +31,23 @@ export const parseScreenshotFilter = (searchParams: Pick<URLSearchParams, 'get'>
 export const matchesScreenshotFilter = (
   screenshot: Pick<ScreenshotResponseDto, 'state' | 'topics'>,
   { state, topicId }: Pick<ScreenshotFilter, 'state' | 'topicId'>,
-) => screenshot.state === state && (!topicId || screenshot.topics.some(({ id }) => id === topicId));
+) =>
+  screenshot.state === state &&
+  (!topicId || screenshot.topics.some(({ id, parentId }) => id === topicId || parentId === topicId));
+
+type NestableTopic = { id: string; parentId?: string | null };
+
+export const getTopLevelTopics = <T extends NestableTopic>(topics: T[]) => topics.filter(({ parentId }) => !parentId);
+
+export const getSubtopics = <T extends NestableTopic>(topics: T[], parentId: string) =>
+  topics.filter((topic) => topic.parentId === parentId);
+
+export const sortTopicsAsTree = <T extends NestableTopic>(topics: T[]) => {
+  const ids = new Set(topics.map(({ id }) => id));
+  return topics
+    .filter(({ parentId }) => !parentId || !ids.has(parentId))
+    .flatMap((topic) => [topic, ...getSubtopics(topics, topic.id)]);
+};
 
 export const toScreenshotLink = (raw: string): ScreenshotLink | undefined => {
   const value = raw.trim();
@@ -114,7 +130,7 @@ export const moveScreenshotInOverview = <T>(
   }
 
   const from = screenshot.state;
-  const topicIds = new Set(screenshot.topics.map(({ id }) => id));
+  const topicIds = new Set(screenshot.topics.flatMap(({ id, parentId }) => [id, parentId]));
   const inboxDelta = (state === ScreenshotState.Inbox ? 1 : 0) - (from === ScreenshotState.Inbox ? 1 : 0);
 
   return {

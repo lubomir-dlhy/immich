@@ -24,6 +24,14 @@ export class ScreenshotTopicTable {
   @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: false, index: false })
   ownerId!: string;
 
+  @ForeignKeyColumn(() => ScreenshotTopicTable, {
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE',
+    nullable: true,
+    index: true,
+  })
+  parentId!: string | null;
+
   @Column({ type: 'text' })
   name!: string;
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import ScreenshotCard from '#lib/components/screenshots/ScreenshotCard.svelte';
+  import ScreenshotSubtopicBar from '#lib/components/screenshots/ScreenshotSubtopicBar.svelte';
   import ScreenshotTopicCard from '#lib/components/screenshots/ScreenshotTopicCard.svelte';
   import { OpenQueryParam, timeDebounceOnSearch } from '#lib/constants.ts';
   import Portal from '#lib/elements/Portal.svelte';
@@ -11,6 +12,8 @@
   import { Route } from '#lib/route.ts';
   import { getScreenshotTopicActions, getScreenshotTopicListActions } from '#lib/services/screenshot.service.ts';
   import {
+    getSubtopics,
+    getTopLevelTopics,
     matchesScreenshotFilter,
     parseScreenshotFilter,
     type ScreenshotFilter,
@@ -39,6 +42,11 @@
   const overview = $derived(overviewQuery.data);
   const topics = $derived(overview.topics);
   const selectedTopic = $derived(topics.find(({ id }) => id === filter.topicId));
+  const topLevelTopics = $derived(getTopLevelTopics(topics));
+  const activeTopic = $derived(
+    selectedTopic?.parentId ? topics.find(({ id }) => id === selectedTopic.parentId) : selectedTopic,
+  );
+  const activeSubtopics = $derived(activeTopic ? getSubtopics(topics, activeTopic.id) : []);
   const screenshots = $derived(
     (listQuery.data?.pages.flatMap(({ items }) => items) ?? []).filter((screenshot) =>
       matchesScreenshotFilter(screenshot, filter),
@@ -78,10 +86,18 @@
     if (!topic) {
       return [];
     }
-    const { Rename, ChangeIcon, Merge, Delete } = getScreenshotTopicActions($t, topic, topics, {
-      onDelete: () => (filter.topicId === topic.id ? void applyFilter({ topicId: undefined }) : undefined),
-    });
-    return [Rename, ChangeIcon, Merge, Delete].filter((action) => action.$if?.() ?? true);
+    const { Rename, ChangeIcon, AddSubtopic, Move, SortIntoSubtopics, Merge, Delete } = getScreenshotTopicActions(
+      $t,
+      topic,
+      topics,
+      {
+        onDelete: () =>
+          filter.topicId === topic.id ? void applyFilter({ topicId: topic.parentId ?? undefined }) : undefined,
+      },
+    );
+    return [Rename, ChangeIcon, AddSubtopic, Move, SortIntoSubtopics, Merge, Delete].filter(
+      (action) => action.$if?.() ?? true,
+    );
   };
 
   onDestroy(() => applySearch.cancel());
@@ -157,19 +173,29 @@
             selected={!filter.topicId}
             onSelect={() => void applyFilter({ topicId: undefined })}
           />
-          {#each topics as topic (topic.id)}
+          {#each topLevelTopics as topic (topic.id)}
             <ScreenshotTopicCard
               name={topic.name}
               icon={topic.icon}
               count={topic.count}
               inboxCount={topic.inboxCount}
               coverAssetIds={topic.coverAssetIds}
-              selected={topic.id === filter.topicId}
+              subtopicCount={getSubtopics(topics, topic.id).length}
+              selected={topic.id === activeTopic?.id}
               menuItems={getTopicMenu(topic.id)}
               onSelect={() => void applyFilter({ topicId: topic.id === filter.topicId ? undefined : topic.id })}
             />
           {/each}
         </div>
+        {#if activeTopic}
+          <ScreenshotSubtopicBar
+            topic={activeTopic}
+            subtopics={activeSubtopics}
+            selectedId={filter.topicId}
+            getMenu={getTopicMenu}
+            onSelect={(topicId) => void applyFilter({ topicId })}
+          />
+        {/if}
       </section>
 
       <section aria-label={selectedTopic?.name ?? $t('screenshots')} aria-busy={listQuery.isFetching}>

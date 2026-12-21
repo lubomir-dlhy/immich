@@ -13,12 +13,14 @@ import { asDateTimeString } from 'src/utils/date.js';
 
 const topicName = z.string().trim().min(1).max(60).describe('Topic name');
 const topicIcon = z.string().trim().min(1).max(16).describe('Topic icon (a single emoji)');
+const topicParentId = z.uuidv4().describe('ID of the top-level topic this topic is a subtopic of');
 
 const ScreenshotTopicSummarySchema = z
   .object({
     id: z.uuidv4().describe('Topic ID'),
     name: z.string().describe('Topic name'),
     icon: z.string().nullable().describe('Topic icon (a single emoji)'),
+    parentId: topicParentId.nullable(),
   })
   .meta({ id: 'ScreenshotTopicSummaryDto' });
 
@@ -58,11 +60,12 @@ export class ScreenshotResponseDto extends createZodDto(ScreenshotResponseSchema
 const ScreenshotTopicResponseSchema = z
   .object({
     id: z.uuidv4().describe('Topic ID'),
+    parentId: topicParentId.nullable(),
     name: z.string().describe('Topic name'),
     icon: z.string().nullable().describe('Topic icon (a single emoji)'),
     source: ScreenshotTopicSourceSchema,
-    count: z.int().describe('Number of screenshots in the topic'),
-    inboxCount: z.int().describe('Number of screenshots in the topic that are in the inbox'),
+    count: z.int().describe('Number of screenshots in the topic and its subtopics'),
+    inboxCount: z.int().describe('Number of screenshots in the topic and its subtopics that are in the inbox'),
     coverAssetIds: z.array(z.uuidv4()).describe('Up to three newest asset IDs in the topic'),
   })
   .meta({ id: 'ScreenshotTopicResponseDto' });
@@ -92,7 +95,7 @@ export class ScreenshotOverviewResponseDto extends createZodDto(
 export class ScreenshotSearchDto extends createZodDto(
   z.object({
     state: ScreenshotStateSchema.optional().describe('Filter by state; omitted means inbox and later'),
-    topicId: z.uuidv4().optional().describe('Filter by topic ID'),
+    topicId: z.uuidv4().optional().describe('Filter by topic ID, including its subtopics'),
     query: z.string().trim().max(200).optional().describe('Text to search in titles, summaries, tags and topics'),
     page: z.coerce.number().int().min(1).default(1).describe('Page number'),
     size: z.coerce.number().int().min(1).max(200).default(50).describe('Number of items per page'),
@@ -139,12 +142,18 @@ export class ScreenshotBulkUpdateDto extends createZodDto(
 ) {}
 
 export class ScreenshotTopicCreateDto extends createZodDto(
-  z.object({ name: topicName, icon: topicIcon.optional() }).meta({ id: 'ScreenshotTopicCreateDto' }),
+  z
+    .object({ name: topicName, icon: topicIcon.optional(), parentId: topicParentId.optional() })
+    .meta({ id: 'ScreenshotTopicCreateDto' }),
 ) {}
 
 export class ScreenshotTopicUpdateDto extends createZodDto(
   z
-    .object({ name: topicName.optional(), icon: topicIcon.nullable().optional() })
+    .object({
+      name: topicName.optional(),
+      icon: topicIcon.nullable().optional(),
+      parentId: topicParentId.nullable().optional(),
+    })
     .meta({ id: 'ScreenshotTopicUpdateDto' }),
 ) {}
 
@@ -181,7 +190,7 @@ type ScreenshotRow = {
   width: number | null;
   height: number | null;
   thumbhash: Buffer | null;
-  topics: Array<{ id: string; name: string; icon: string | null }>;
+  topics: Array<{ id: string; name: string; icon: string | null; parentId: string | null }>;
 };
 
 export const mapScreenshot = (row: ScreenshotRow): ScreenshotResponseDto => ({
@@ -197,7 +206,7 @@ export const mapScreenshot = (row: ScreenshotRow): ScreenshotResponseDto => ({
   language: row.language,
   model: row.model,
   state: row.state,
-  topics: row.topics.map(({ id, name, icon }) => ({ id, name, icon })),
+  topics: row.topics.map(({ id, name, icon, parentId }) => ({ id, name, icon, parentId })),
   analyzedAt: asDateTimeString(row.analyzedAt),
   reviewedAt: row.reviewedAt ? asDateTimeString(row.reviewedAt) : null,
   asset: {
@@ -211,6 +220,7 @@ export const mapScreenshot = (row: ScreenshotRow): ScreenshotResponseDto => ({
 
 type ScreenshotTopicRow = {
   id: string;
+  parentId: string | null;
   name: string;
   icon: string | null;
   source: ScreenshotTopicSource;
@@ -221,10 +231,11 @@ type ScreenshotTopicRow = {
 
 export const mapScreenshotTopic = (row: ScreenshotTopicRow): ScreenshotTopicResponseDto => ({
   id: row.id,
+  parentId: row.parentId,
   name: row.name,
   icon: row.icon,
   source: row.source,
   count: row.count,
   inboxCount: row.inboxCount,
-  coverAssetIds: row.coverAssetIds,
+  coverAssetIds: [...new Set(row.coverAssetIds)].slice(0, 3),
 });

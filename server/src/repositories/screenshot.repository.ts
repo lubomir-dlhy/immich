@@ -22,7 +22,9 @@ export type ScreenshotAnalysisValues = Omit<
   'state' | 'reviewedAt' | 'topicsEditedAt' | 'removedAt' | 'searchText' | 'createdAt' | 'updatedAt' | 'updateId'
 >;
 
-export type ScreenshotTopicInput = { name: string; icon: string | null };
+export type ScreenshotTopicInput = { name: string; parent: string | null; icon: string | null };
+
+type TopicValues = { name: string; icon: string | null; parentId: string | null };
 
 export type ScreenshotSearchOptions = {
   states: ScreenshotState[];
@@ -115,18 +117,30 @@ export class ScreenshotRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER] })
-  async getTopicNames(ownerId: string, limit: number) {
+  async getTopicPaths(ownerId: string, limit: number) {
     const rows = await this.db
       .selectFrom('screenshot_topic')
+      .leftJoin('screenshot_topic as parent', 'parent.id', 'screenshot_topic.parentId')
       .leftJoin('screenshot_topic_asset', 'screenshot_topic_asset.topicId', 'screenshot_topic.id')
-      .select('screenshot_topic.name')
+      .select(['screenshot_topic.name', 'parent.name as parentName'])
       .where('screenshot_topic.ownerId', '=', ownerId)
-      .groupBy('screenshot_topic.id')
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('screenshot_topic as child')
+              .select('child.id')
+              .whereRef('child.parentId', '=', 'screenshot_topic.id'),
+          ),
+        ),
+      )
+      .groupBy(['screenshot_topic.id', 'parent.name'])
       .orderBy(sql`count("screenshot_topic_asset"."assetId")`, 'desc')
+      .orderBy('parent.name')
       .orderBy('screenshot_topic.name')
       .limit(limit)
       .execute();
-    return rows.map(({ name }) => name);
+    return rows.map(({ name, parentName }) => (parentName ? `${parentName} > ${name}` : name));
   }
 
   saveAnalysis(values: ScreenshotAnalysisValues, topics: ScreenshotTopicInput[]) {
@@ -162,33 +176,10 @@ export class ScreenshotRepository {
           .execute();
 
         if (topics.length > 0) {
-          await trx
-            .insertInto('screenshot_topic')
-            .values(
-              topics.map(({ name, icon }) => ({
-                ownerId: values.ownerId,
-                name,
-                icon,
-                source: ScreenshotTopicSource.Ai,
-              })),
-            )
-            .onConflict((oc) => oc.doNothing())
-            .execute();
-
-          const topicIds = await trx
-            .selectFrom('screenshot_topic')
-            .select('screenshot_topic.id')
-            .where('screenshot_topic.ownerId', '=', values.ownerId)
-            .where(
-              sql`lower("screenshot_topic"."name")`,
-              'in',
-              topics.map(({ name }) => name.toLowerCase()),
-            )
-            .execute();
-
+          const topicIds = await this.ensureAiTopics(trx, values.ownerId, topics);
           await this.linkTopics(
             trx,
-            topicIds.map(({ id }) => ({ topicId: id, assetId: values.assetId })),
+            topicIds.map((topicId) => ({ topicId, assetId: values.assetId })),
             ScreenshotTopicSource.Ai,
           );
         }
@@ -230,7 +221,12 @@ export class ScreenshotRepository {
           eb
             .selectFrom('screenshot_topic_asset')
             .innerJoin('screenshot_topic', 'screenshot_topic.id', 'screenshot_topic_asset.topicId')
-            .select(['screenshot_topic.id', 'screenshot_topic.name', 'screenshot_topic.icon'])
+            .select([
+              'screenshot_topic.id',
+              'screenshot_topic.name',
+              'screenshot_topic.icon',
+              'screenshot_topic.parentId',
+            ])
             .whereRef('screenshot_topic_asset.assetId', '=', 'screenshot.assetId')
             .orderBy('screenshot_topic.name'),
         ).as('topics'),
@@ -260,9 +256,12 @@ export class ScreenshotRepository {
           eb.exists(
             eb
               .selectFrom('screenshot_topic_asset')
+              .innerJoin('screenshot_topic', 'screenshot_topic.id', 'screenshot_topic_asset.topicId')
               .select('screenshot_topic_asset.topicId')
               .whereRef('screenshot_topic_asset.assetId', '=', 'screenshot.assetId')
-              .where('screenshot_topic_asset.topicId', '=', topicId!),
+              .where((eb) =>
+                eb.or([eb('screenshot_topic.id', '=', topicId!), eb('screenshot_topic.parentId', '=', topicId!)]),
+              ),
           ),
         ),
       )
@@ -309,27 +308,41 @@ export class ScreenshotRepository {
         (eb) =>
           eb
             .selectFrom('screenshot_topic_asset')
+            .innerJoin('screenshot_topic as linked', 'linked.id', 'screenshot_topic_asset.topicId')
             .innerJoin('screenshot', 'screenshot.assetId', 'screenshot_topic_asset.assetId')
             .innerJoin('asset', 'asset.id', 'screenshot.assetId')
-            .select(['screenshot_topic_asset.topicId', 'screenshot.assetId', 'screenshot.state', 'asset.fileCreatedAt'])
+            .select([
+              'linked.id as topicId',
+              'linked.parentId',
+              'screenshot.assetId',
+              'screenshot.state',
+              'asset.fileCreatedAt',
+            ])
             .where('screenshot.isScreenshot', '=', true)
             .where('asset.deletedAt', 'is', null)
             .where('asset.visibility', 'in', VISIBLE_ASSET_STATES)
             .as('item'),
-        (join) => join.onRef('item.topicId', '=', 'screenshot_topic.id'),
+        (join) =>
+          join.on((eb) =>
+            eb.or([
+              eb('item.topicId', '=', eb.ref('screenshot_topic.id')),
+              eb('item.parentId', '=', eb.ref('screenshot_topic.id')),
+            ]),
+          ),
       )
       .select([
         'screenshot_topic.id',
+        'screenshot_topic.parentId',
         'screenshot_topic.name',
         'screenshot_topic.icon',
         'screenshot_topic.source',
-        sql<number>`count("item"."assetId")::int`.as('count'),
-        sql<number>`(count("item"."assetId") filter (where "item"."state" = ${ScreenshotState.Inbox}))::int`.as(
+        sql<number>`count(distinct "item"."assetId")::int`.as('count'),
+        sql<number>`(count(distinct "item"."assetId") filter (where "item"."state" = ${ScreenshotState.Inbox}))::int`.as(
           'inboxCount',
         ),
         sql<
           string[]
-        >`coalesce((array_agg("item"."assetId"::text order by "item"."fileCreatedAt" desc) filter (where "item"."assetId" is not null))[1:3], '{}')`.as(
+        >`coalesce((array_agg("item"."assetId"::text order by "item"."fileCreatedAt" desc) filter (where "item"."assetId" is not null))[1:9], '{}')`.as(
           'coverAssetIds',
         ),
       ])
@@ -395,6 +408,22 @@ export class ScreenshotRepository {
     return this.db.selectFrom('screenshot_topic').selectAll().where('screenshot_topic.id', '=', id).executeTakeFirst();
   }
 
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async hasSubtopics(id: string) {
+    const child = await this.db
+      .selectFrom('screenshot_topic')
+      .select('screenshot_topic.id')
+      .where('screenshot_topic.parentId', '=', id)
+      .limit(1)
+      .executeTakeFirst();
+    return !!child;
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getTopicAssetIds(id: string) {
+    return this.getAssetIdsInTopics(this.db, [id], { withSubtopics: true });
+  }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   getTopicByName(ownerId: string, name: string) {
     return this.db
@@ -417,7 +446,7 @@ export class ScreenshotRepository {
         .where('screenshot_topic.id', '=', id)
         .returningAll()
         .executeTakeFirstOrThrow();
-      await this.refreshSearchText(trx, await this.getTopicAssetIds(trx, [id]));
+      await this.refreshSearchText(trx, await this.getAssetIdsInTopics(trx, [id], { withSubtopics: true }));
       return updated;
     });
   }
@@ -425,7 +454,7 @@ export class ScreenshotRepository {
   deleteTopic(ownerId: string, id: string) {
     return this.db.transaction().execute(async (trx) => {
       await this.lockOwner(trx, ownerId);
-      const assetIds = await this.getTopicAssetIds(trx, [id]);
+      const assetIds = await this.getAssetIdsInTopics(trx, [id], { withSubtopics: true });
       await trx.deleteFrom('screenshot_topic').where('screenshot_topic.id', '=', id).execute();
       await this.refreshSearchText(trx, assetIds);
     });
@@ -434,31 +463,98 @@ export class ScreenshotRepository {
   mergeTopics(ownerId: string, targetId: string, sourceIds: string[]) {
     return this.db.transaction().execute(async (trx) => {
       await this.lockOwner(trx, ownerId);
-      const assetIds = await this.getTopicAssetIds(trx, sourceIds);
-      await trx
+      const target = await trx
         .updateTable('screenshot_topic')
         .set({ source: ScreenshotTopicSource.User })
         .where('screenshot_topic.id', '=', targetId)
-        .execute();
+        .returning('screenshot_topic.parentId')
+        .executeTakeFirstOrThrow();
+      const affectedAssetIds = await this.getAssetIdsInTopics(trx, sourceIds, { withSubtopics: true });
+      const directAssetIds = await this.getAssetIdsInTopics(trx, sourceIds, { withSubtopics: false });
       await this.linkTopics(
         trx,
-        assetIds.map((assetId) => ({ topicId: targetId, assetId })),
+        directAssetIds.map((assetId) => ({ topicId: targetId, assetId })),
         ScreenshotTopicSource.User,
       );
+
+      const targetParentSurvives = !!target.parentId && !sourceIds.includes(target.parentId);
+      await trx
+        .updateTable('screenshot_topic')
+        .set({ parentId: targetParentSurvives ? target.parentId : targetId })
+        .where('screenshot_topic.parentId', 'in', sourceIds)
+        .where('screenshot_topic.id', '!=', targetId)
+        .execute();
       await trx.deleteFrom('screenshot_topic').where('screenshot_topic.id', 'in', sourceIds).execute();
       await this.deleteEmptyAiTopics(trx, ownerId);
-      await this.refreshSearchText(trx, assetIds);
+      await this.refreshSearchText(trx, affectedAssetIds);
     });
   }
 
-  private async getTopicAssetIds(trx: Executor, topicIds: string[]) {
+  private async getAssetIdsInTopics(trx: Executor, topicIds: string[], { withSubtopics }: { withSubtopics: boolean }) {
     const rows = await trx
       .selectFrom('screenshot_topic_asset')
+      .innerJoin('screenshot_topic', 'screenshot_topic.id', 'screenshot_topic_asset.topicId')
       .select('screenshot_topic_asset.assetId')
       .distinct()
-      .where('screenshot_topic_asset.topicId', 'in', topicIds)
+      .where((eb) =>
+        eb.or([
+          eb('screenshot_topic.id', 'in', topicIds),
+          ...(withSubtopics ? [eb('screenshot_topic.parentId', 'in', topicIds)] : []),
+        ]),
+      )
       .execute();
     return rows.map(({ assetId }) => assetId);
+  }
+
+  private async ensureAiTopics(trx: Executor, ownerId: string, topics: ScreenshotTopicInput[]) {
+    const parentNames = [...new Set(topics.map(({ parent }) => parent).filter((parent) => parent !== null))];
+    const parents = await this.insertAiTopics(
+      trx,
+      ownerId,
+      parentNames.map((name) => ({
+        name,
+        icon: topics.find(({ parent }) => parent === name)?.icon ?? null,
+        parentId: null,
+      })),
+    );
+
+    const leaves = await this.insertAiTopics(
+      trx,
+      ownerId,
+      topics.map(({ name, parent, icon }) => {
+        const parentTopic = parent ? parents.get(parent.toLowerCase()) : undefined;
+        return { name, icon, parentId: parentTopic ? (parentTopic.parentId ?? parentTopic.id) : null };
+      }),
+    );
+
+    return leaves
+      .values()
+      .map(({ id }) => id)
+      .toArray();
+  }
+
+  private async insertAiTopics(trx: Executor, ownerId: string, topics: TopicValues[]) {
+    if (topics.length === 0) {
+      return new Map<string, { id: string; parentId: string | null }>();
+    }
+
+    await trx
+      .insertInto('screenshot_topic')
+      .values(topics.map((topic) => ({ ...topic, ownerId, source: ScreenshotTopicSource.Ai })))
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+
+    const rows = await trx
+      .selectFrom('screenshot_topic')
+      .select(['screenshot_topic.id', 'screenshot_topic.name', 'screenshot_topic.parentId'])
+      .where('screenshot_topic.ownerId', '=', ownerId)
+      .where(
+        sql`lower("screenshot_topic"."name")`,
+        'in',
+        topics.map(({ name }) => name.toLowerCase()),
+      )
+      .execute();
+    return new Map(rows.map(({ id, name, parentId }) => [name.toLowerCase(), { id, parentId }]));
   }
 
   private async lockOwner(trx: Executor, ownerId: string) {
@@ -492,12 +588,31 @@ export class ScreenshotRepository {
       .where('screenshot_topic.source', '=', ScreenshotTopicSource.Ai)
       .where((eb) =>
         eb.not(
-          eb.exists(
-            eb
-              .selectFrom('screenshot_topic_asset')
-              .select('screenshot_topic_asset.assetId')
-              .whereRef('screenshot_topic_asset.topicId', '=', 'screenshot_topic.id'),
-          ),
+          eb.or([
+            eb.exists(
+              eb
+                .selectFrom('screenshot_topic_asset')
+                .select('screenshot_topic_asset.assetId')
+                .whereRef('screenshot_topic_asset.topicId', '=', 'screenshot_topic.id'),
+            ),
+            eb.exists(
+              eb
+                .selectFrom('screenshot_topic as subtopic')
+                .select('subtopic.id')
+                .whereRef('subtopic.parentId', '=', 'screenshot_topic.id')
+                .where((eb) =>
+                  eb.or([
+                    eb('subtopic.source', '=', ScreenshotTopicSource.User),
+                    eb.exists(
+                      eb
+                        .selectFrom('screenshot_topic_asset as subtopic_asset')
+                        .select('subtopic_asset.assetId')
+                        .whereRef('subtopic_asset.topicId', '=', 'subtopic.id'),
+                    ),
+                  ]),
+                ),
+            ),
+          ]),
         ),
       )
       .execute();
@@ -517,9 +632,10 @@ export class ScreenshotRepository {
           array_to_string("screenshot"."tags", ' '),
           array_to_string("screenshot"."keyPoints", ' '),
           (
-            select string_agg("screenshot_topic"."name", ' ')
+            select string_agg(concat_ws(' ', "parent"."name", "screenshot_topic"."name"), ' ')
             from "screenshot_topic_asset"
             inner join "screenshot_topic" on "screenshot_topic"."id" = "screenshot_topic_asset"."topicId"
+            left join "screenshot_topic" as "parent" on "parent"."id" = "screenshot_topic"."parentId"
             where "screenshot_topic_asset"."assetId" = "screenshot"."assetId"
           )
         ))`,

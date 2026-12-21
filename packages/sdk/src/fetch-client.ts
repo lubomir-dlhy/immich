@@ -2633,6 +2633,8 @@ export type ScreenshotTopicSummaryDto = {
     id: string;
     /** Topic name */
     name: string;
+    /** ID of the top-level topic this topic is a subtopic of */
+    parentId: string | null;
 };
 export type ScreenshotResponseDto = {
     /** Analysis date */
@@ -2682,7 +2684,7 @@ export type ScreenshotCountsDto = {
     total: number;
 };
 export type ScreenshotTopicResponseDto = {
-    /** Number of screenshots in the topic */
+    /** Number of screenshots in the topic and its subtopics */
     count: number;
     /** Up to three newest asset IDs in the topic */
     coverAssetIds: string[];
@@ -2690,10 +2692,12 @@ export type ScreenshotTopicResponseDto = {
     icon: string | null;
     /** Topic ID */
     id: string;
-    /** Number of screenshots in the topic that are in the inbox */
+    /** Number of screenshots in the topic and its subtopics that are in the inbox */
     inboxCount: number;
     /** Topic name */
     name: string;
+    /** ID of the top-level topic this topic is a subtopic of */
+    parentId: string | null;
     source: ScreenshotTopicSource;
 };
 export type ScreenshotOverviewResponseDto = {
@@ -2708,12 +2712,16 @@ export type ScreenshotTopicCreateDto = {
     icon?: string;
     /** Topic name */
     name: string;
+    /** ID of the top-level topic this topic is a subtopic of */
+    parentId?: string;
 };
 export type ScreenshotTopicUpdateDto = {
     /** Topic icon (a single emoji) */
     icon?: string | null;
     /** Topic name */
     name?: string;
+    /** ID of the top-level topic this topic is a subtopic of */
+    parentId?: string | null;
 };
 export type ScreenshotTopicMergeDto = {
     /** IDs of the topics to merge into this topic */
@@ -7570,6 +7578,17 @@ export function updateScreenshotTopic({ id, screenshotTopicUpdateDto }: {
         method: "PUT",
         body: screenshotTopicUpdateDto
     })));
+}
+/**
+ * Analyse the screenshots of a topic again
+ */
+export function analyzeScreenshotTopic({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/screenshots/topics/${encodeURIComponent(id)}/analyze`, {
+        ...opts,
+        method: "POST"
+    }));
 }
 /**
  * Merge screenshot topics
