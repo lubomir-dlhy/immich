@@ -58,6 +58,7 @@ import {
   getQueuesQuery,
 } from '#lib/queries/queue.query.ts';
 import {
+  getScreenshotCollectionQuery,
   getScreenshotOverviewQuery,
   getScreenshotQuery,
   getScreenshotsForReviewQuery,
@@ -187,6 +188,7 @@ const queries: Record<string, QueryFactory> = {
   getQueuesQuery: () => getQueuesQuery(),
   getQueuesLegacyQuery: () => getQueuesLegacyQuery(),
   getQueueQuery: () => getQueueQuery(QueueName.ThumbnailGeneration),
+  getScreenshotCollectionQuery: () => getScreenshotCollectionQuery(ScreenshotState.Later),
   getScreenshotOverviewQuery: () => getScreenshotOverviewQuery(),
   getScreenshotQuery: () => getScreenshotQuery(id),
   getScreenshotsForReviewQuery: () => getScreenshotsForReviewQuery(6),

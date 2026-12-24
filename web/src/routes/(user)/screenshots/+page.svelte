@@ -20,7 +20,7 @@
   } from '#lib/utils/screenshot-utils.ts';
   import { ScreenshotState } from '@immich/sdk';
   import { ActionButton, Button, Icon, Input, LoadingSpinner, type ActionItem } from '@immich/ui';
-  import { mdiCellphoneScreenshot, mdiClose, mdiCogOutline, mdiMagnify, mdiTextSearch } from '@mdi/js';
+  import { mdiCellphoneScreenshot, mdiClose, mdiCogOutline, mdiGraphOutline, mdiMagnify, mdiTextSearch } from '@mdi/js';
   import { debounce } from 'lodash-es';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -107,7 +107,18 @@
   const assetCursor = $derived({ current: assetViewerManager.asset! });
 </script>
 
-<UserPageLayout title={data.meta.title} description={overview.enabled ? stats : undefined}>
+<UserPageLayout
+  title={data.meta.title}
+  description={overview.enabled ? stats : undefined}
+  actions={[
+    {
+      title: $t('screenshot_graph_open'),
+      icon: mdiGraphOutline,
+      $if: () => overview.enabled && overview.counts.total > 0,
+      onAction: () => goto(Route.screenshotGraph({ topic: filter.topicId })),
+    },
+  ]}
+>
   <div class="mx-auto flex w-full max-w-7xl flex-col gap-6 px-1 pt-3 pb-12 md:px-3">
     {#if !overview.enabled}
       <section class="flex min-h-[calc(66vh-11rem)] flex-col items-center justify-center px-6 text-center">
