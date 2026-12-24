@@ -113,6 +113,7 @@ export const Route = {
   // screenshots
   screenshots: (params?: { state?: ScreenshotState; topic?: string; q?: string }) =>
     '/screenshots' + asQueryString(params),
+  screenshotGraph: (params?: { topic?: string }) => '/screenshots/graph' + asQueryString(params),
 
   // search
   search: (dto?: MetadataSearchDto | SmartSearchDto) => {

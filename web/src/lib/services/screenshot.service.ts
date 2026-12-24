@@ -10,8 +10,10 @@ import {
   removeScreenshotMutation,
   restoreTrashedScreenshotMutation,
   setScreenshotStateMutation,
+  setScreenshotTopicsMutation,
   trashScreenshotMutation,
 } from '#lib/queries/screenshot.query.ts';
+import { getDropResult } from '#lib/utils/screenshot-graph.ts';
 import {
   AssetTypeEnum,
   ScreenshotState,
@@ -85,6 +87,39 @@ export const changeScreenshotState = async (
                 return;
               }
               void changeScreenshotState($t, { ...screenshot, state }, previousState, { undoable: false });
+            },
+          }),
+        },
+        { timeout: undoTimeout },
+      );
+    },
+  });
+};
+
+export const dropScreenshotOnTopic = (
+  $t: MessageFormatter,
+  screenshot: ScreenshotResponseDto,
+  topic: { id: string; name: string },
+) => {
+  const result = getDropResult(screenshot, topic.id);
+  if (!result) {
+    return;
+  }
+
+  const { assetId } = screenshot;
+  const previousTopicIds = screenshot.topics.map(({ id }) => id);
+  return executeMutation(setScreenshotTopicsMutation, [{ assetId, topicIds: result.topicIds }], {
+    onSuccess: () => {
+      toastManager.primary(
+        {
+          description: result.isMove
+            ? $t('screenshot_moved_to_topic', { values: { topic: topic.name } })
+            : $t('screenshot_added_to_topic', { values: { topic: topic.name } }),
+          button: (close) => ({
+            label: $t('undo'),
+            onclick: () => {
+              close();
+              void executeMutation(setScreenshotTopicsMutation, [{ assetId, topicIds: previousTopicIds }]);
             },
           }),
         },

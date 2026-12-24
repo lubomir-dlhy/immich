@@ -22,10 +22,12 @@ import {
   type ScreenshotState,
 } from '@immich/sdk';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/svelte-query';
+import { uniqBy } from 'lodash-es';
 
 type ScreenshotSearchParams = Omit<Parameters<typeof searchScreenshots>[0], 'page'>;
 
 export const screenshotPageSize = 30;
+export const screenshotCollectionPageSize = 200;
 export const screenshotReviewCount = 6;
 
 const invalidateScreenshots = () => queryClient.invalidateQueries({ queryKey: QueryKeys.screenshots() });
@@ -49,6 +51,20 @@ export const searchScreenshotsQuery = (params: ScreenshotSearchParams) =>
       searchScreenshots({ size: screenshotPageSize, ...params, page: pageParam }, { signal }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: ({ hasNextPage }, pages) => (hasNextPage ? pages.length + 1 : undefined),
+  });
+
+export const getScreenshotCollectionQuery = (state: ScreenshotState) =>
+  queryOptions({
+    queryKey: QueryKeys.screenshotCollection({ state }),
+    queryFn: async ({ signal }) => {
+      const items: ScreenshotResponseDto[] = [];
+      for (let page = 1, hasNextPage = true; hasNextPage; page++) {
+        const response = await searchScreenshots({ state, page, size: screenshotCollectionPageSize }, { signal });
+        items.push(...(response.items ?? []));
+        hasNextPage = response.hasNextPage;
+      }
+      return uniqBy(items, 'assetId');
+    },
   });
 
 export const getScreenshotsForReviewQuery = (count?: number) =>

@@ -141,6 +141,7 @@ export const QueryKeys = {
   // screenshots
   screenshots: () => ['screenshots'],
   screenshotPages: (params: ScreenshotSearchParams) => [...QueryKeys.screenshots(), params, 'pages'],
+  screenshotCollection: (params: ScreenshotSearchParams) => [...QueryKeys.screenshots(), params, 'all'],
   screenshotOverview: () => [...QueryKeys.screenshots(), 'overview'],
   screenshotReview: (params: { count?: number }) => [...QueryKeys.screenshots(), 'review', params],
   screenshot: ({ id }: IdParams) => [...QueryKeys.screenshots(), id],
