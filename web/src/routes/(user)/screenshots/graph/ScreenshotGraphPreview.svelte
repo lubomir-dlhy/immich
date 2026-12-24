@@ -12,7 +12,7 @@
   const { node, screenshot }: Props = $props();
 </script>
 
-{#if node.type === 'topic'}
+{#if node.type !== 'screenshot'}
   <div class="flex items-center gap-2.5 p-3">
     <span class="text-xl" aria-hidden="true">{node.icon}</span>
     <div class="min-w-0">

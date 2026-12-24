@@ -64,6 +64,46 @@ describe('buildScreenshotGraph', () => {
   });
 });
 
+describe('tag clusters', () => {
+  const tagged = (count: number, tags: string[], inTopics = [summary(tools)]) =>
+    Array.from({ length: count }, () => factory.screenshot({ tags, topics: inTopics }));
+  const clustersOf = (graph: ReturnType<typeof buildScreenshotGraph>) =>
+    graph.nodes.filter((node) => node.type === 'cluster');
+
+  it('groups a large topic by its most shared tags, each screenshot once', () => {
+    const slack = tagged(6, ['Slack', 'Chat']);
+    const chat = tagged(4, ['chat']);
+    const other = tagged(3, ['tools']);
+
+    const graph = buildScreenshotGraph(topics, [...slack, ...chat, ...other], options);
+
+    expect(clustersOf(graph).map(({ name, count, parentId }) => ({ name, count, parentId }))).toEqual([
+      { name: 'Chat', count: 10, parentId: tools.id },
+    ]);
+    expect(graph.links.find(({ source }) => source === slack[0].assetId)?.target).toBe(`${tools.id}:chat`);
+    expect(graph.links.find(({ source }) => source === other[0].assetId)?.target).toBe(tools.id);
+    expect(countOf(graph, tools.id)).toBe(13);
+  });
+
+  it('keeps small topics and tags shared by nearly everything ungrouped', () => {
+    const small = tagged(5, ['pasta'], [summary(food)]);
+    const uniform = tagged(12, ['android']);
+
+    expect(clustersOf(buildScreenshotGraph(topics, [...small, ...uniform], options))).toEqual([]);
+  });
+
+  it('relates a clustered screenshot to its cluster and topic', () => {
+    const slack = tagged(6, ['slack']);
+    const graph = buildScreenshotGraph(topics, [...slack, ...tagged(6, ['email'])], options);
+    const clusterId = `${tools.id}:slack`;
+
+    expect(getRelatedNodeIds(graph, slack[0].assetId)).toEqual(new Set([slack[0].assetId, clusterId, tools.id]));
+    expect(getRelatedNodeIds(graph, clusterId)).toEqual(
+      new Set([clusterId, tools.id, ...slack.map(({ assetId }) => assetId)]),
+    );
+  });
+});
+
 describe('getRelatedNodeIds', () => {
   const inPasta = factory.screenshot({ topics: [summary(pasta)] });
   const inTools = factory.screenshot({ topics: [summary(tools)] });
