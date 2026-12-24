@@ -1,7 +1,7 @@
 <script lang="ts">
   import ScreenshotCard from '#lib/components/screenshots/ScreenshotCard.svelte';
   import ScreenshotImage from '#lib/components/screenshots/ScreenshotImage.svelte';
-  import { getScreenshotLabel, type TopicGraphNode } from '#lib/utils/screenshot-graph.ts';
+  import { getScreenshotLabel, type ClusterGraphNode, type TopicGraphNode } from '#lib/utils/screenshot-graph.ts';
   import { sortTopicsAsTree } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotResponseDto } from '@immich/sdk';
   import { Button, ContextMenuButton, IconButton, type ActionItem } from '@immich/ui';
@@ -10,7 +10,8 @@
 
   type Props = {
     topics: TopicGraphNode[];
-    topic?: TopicGraphNode;
+    clusters: ClusterGraphNode[];
+    topic?: TopicGraphNode | ClusterGraphNode;
     screenshot?: ScreenshotResponseDto;
     screenshots: ScreenshotResponseDto[];
     topicMenu: ActionItem[];
@@ -21,8 +22,19 @@
     onOpen: (assetId: string) => void;
   };
 
-  const { topics, topic, screenshot, screenshots, searchText, topicMenu, onPeek, onSelect, onStep, onOpen }: Props =
-    $props();
+  const {
+    topics,
+    clusters,
+    topic,
+    screenshot,
+    screenshots,
+    searchText,
+    topicMenu,
+    onPeek,
+    onSelect,
+    onStep,
+    onOpen,
+  }: Props = $props();
 
   const query = $derived(searchText.trim().toLocaleLowerCase());
   const pageSize = 60;
@@ -40,7 +52,7 @@
   const matchCount = $derived($t('screenshot_graph_match_count', { values: { count: screenshots.length } }));
   const listedTopics = $derived.by(() => {
     if (topic) {
-      return topics.filter(({ parentId }) => parentId === topic.id);
+      return [...topics, ...clusters].filter(({ parentId }) => parentId === topic.id);
     }
     return query ? topics.filter(({ name }) => name.toLocaleLowerCase().includes(query)) : sortTopicsAsTree(topics);
   });
@@ -53,7 +65,7 @@
   });
 </script>
 
-{#snippet topicButton(item: TopicGraphNode)}
+{#snippet topicButton(item: TopicGraphNode | ClusterGraphNode)}
   <button
     type="button"
     class={[

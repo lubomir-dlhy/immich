@@ -67,6 +67,8 @@
     buildScreenshotGraph(overview.topics, screenshots, { states, noTopicLabel: $t('screenshot_no_topic') }),
   );
   const topicNodes = $derived(graph.nodes.filter((node) => node.type === 'topic'));
+  const clusterNodes = $derived(graph.nodes.filter((node) => node.type === 'cluster'));
+  const groupNodes = $derived([...topicNodes, ...clusterNodes]);
   const isSearching = $derived(searchText.trim() !== '');
   const matches = $derived(
     isSearching ? screenshots.filter((screenshot) => matchesScreenshotQuery(screenshot, searchText)) : screenshots,
@@ -74,7 +76,7 @@
 
   const selectedScreenshot = $derived(screenshots.find(({ assetId }) => assetId === selectedId));
   const selectedTopic = $derived(
-    topicNodes.find(({ id }) => id === selectedId) ?? topicNodes.find(({ id }) => id === contextTopicId),
+    groupNodes.find(({ id }) => id === selectedId) ?? groupNodes.find(({ id }) => id === contextTopicId),
   );
   const topicMemberIds = $derived(selectedTopic && getRelatedNodeIds(graph, selectedTopic.id));
   const listedScreenshots = $derived(
@@ -111,7 +113,7 @@
   });
 
   const select = (id?: string) => {
-    const isTopic = topicNodes.some((topic) => topic.id === id);
+    const isTopic = groupNodes.some((topic) => topic.id === id);
     if (!id || isTopic) {
       contextTopicId = id;
     } else if (!topicMemberIds?.has(id)) {
@@ -132,7 +134,7 @@
     if (!id) {
       focusMatches();
     } else if (isTopic) {
-      canvas?.focus(getRelatedNodeIds(graph, id));
+      canvas?.focusGroup(id);
     } else {
       canvas?.reveal(id);
     }
@@ -225,9 +227,8 @@
 
   const onOpen = (assetId: string) => assetViewerManager.setAssetId(assetId);
   const assetCursor = $derived({ current: assetViewerManager.asset! });
-  const listUrl = $derived(
-    Route.screenshots({ topic: selectedTopic && selectedTopic.id !== noTopicId ? selectedTopic.id : undefined }),
-  );
+  const listTopicId = $derived(selectedTopic?.type === 'cluster' ? selectedTopic.parentId : selectedTopic?.id);
+  const listUrl = $derived(Route.screenshots({ topic: listTopicId === noTopicId ? undefined : listTopicId }));
 
   onDestroy(() => focusMatchesSoon.cancel());
 
@@ -341,6 +342,7 @@
       >
         <ScreenshotGraphPanel
           topics={topicNodes}
+          clusters={clusterNodes}
           topic={selectedTopic}
           screenshot={selectedScreenshot}
           screenshots={listedScreenshots}

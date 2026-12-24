@@ -1,7 +1,9 @@
 <script lang="ts">
   import {
     getRelatedNodeIds,
+    screenshotRadius,
     screenshotStateColors,
+    type ClusterGraphNode,
     type ScreenshotGraph,
     type ScreenshotGraphItemNode,
     type ScreenshotGraphNode,
@@ -39,10 +41,14 @@
     $props();
 
   const minScale = 0.05;
-  const maxScale = 14;
+  const maxScale = 10;
   const clickTolerance = 5;
   const thumbnailMinRadius = 8;
-  const legibleScale = 2.2;
+  const legibleScale = 3.5;
+  const clusterFocusScale = 5;
+  const titleScale = 6;
+  const clusterLabelMinRadius = 44;
+  const labelMargin = 64;
   const emphasisScale = 1.35;
   const carriedRadius = 20;
   const toolbarHeight = 72;
@@ -88,14 +94,34 @@
   const layout = new GraphLayout();
   const thumbnails = new ThumbnailCache(requestDraw);
 
+  const getVisualRadius = ({ type, radius }: PositionedNode) => {
+    const { k } = transform;
+    if (type === 'topic') {
+      return (radius * (k < 1 ? k ** 0.8 : Math.min(1.2, k ** 0.5))) / k;
+    }
+    return type === 'screenshot' && k > 1 ? radius * k ** -0.15 : radius;
+  };
+
+  const isShowingThumbnails = () => transform.k * screenshotRadius >= thumbnailMinRadius;
+
   const toLocalPoint = ({ clientX, clientY }: { clientX: number; clientY: number }): Point => {
     const { left, top } = canvas!.getBoundingClientRect();
     return { x: clientX - left, y: clientY - top };
   };
 
+  const isHit = (node: PositionedNode, distance: number) =>
+    distance <= getVisualRadius(node) + (node.type === 'cluster' ? 0 : 4 / transform.k);
+
+  const isPannable = (point: Point) => {
+    const node = findNode(point);
+    return !node || node.type === 'cluster';
+  };
+
   const findNode = (point: Point) => {
     const [x, y] = transform.invert([point.x, point.y]);
-    return layout.find(x, y, 4 / transform.k);
+    const node = layout.find(x, y, isHit);
+    const parent = node && layout.getParent(node);
+    return node?.type === 'screenshot' && parent?.type === 'cluster' && !isShowingThumbnails() ? parent : node;
   };
 
   const zoomBehavior = zoom<HTMLCanvasElement, unknown>()
@@ -108,9 +134,9 @@
       if (!(event instanceof MouseEvent)) {
         const { touches } = event;
         // eslint-disable-next-line tscompat/tscompat
-        return touches.length > 1 || !findNode(toLocalPoint(touches[0]));
+        return touches.length > 1 || isPannable(toLocalPoint(touches[0]));
       }
-      return !event.button && !findNode(toLocalPoint(event));
+      return !event.button && isPannable(toLocalPoint(event));
     })
     .on('zoom', (event: { transform: ZoomTransform; sourceEvent: Event | null }) => {
       transform = event.transform;
@@ -126,8 +152,8 @@
     zoomTarget = undefined;
   };
 
-  const getFittingTransform = (ids?: ReadonlySet<string>) => {
-    const targets = ids ? layout.nodes.filter(({ id }) => ids.has(id)) : layout.nodes;
+  const getFittingTransform = (isTarget?: (node: PositionedNode) => boolean) => {
+    const targets = isTarget ? layout.nodes.filter((node) => isTarget(node)) : layout.nodes;
     if (targets.length === 0 || width === 0 || height === 0) {
       return;
     }
@@ -143,7 +169,7 @@
     const scale = Math.min(
       Math.max(1, width - padding * 2) / (right - left),
       Math.max(1, height - toolbarHeight - padding * 2) / (bottom - top),
-      ids ? 3.5 : 1.5,
+      isTarget ? clusterFocusScale : 1.5,
     );
     const k = Math.max(minScale, scale);
     return zoomIdentity
@@ -192,7 +218,10 @@
   };
 
   const drawLinks = (context: CanvasRenderingContext2D, palette: Palette, getOpacity: (id: string) => number) => {
-    const batches = groupBy(layout.links, ({ source, target }) =>
+    const visibleLinks = layout.links.filter(({ source, target, isSecondary }) =>
+      isSecondary ? source.id === emphasizedId || source.id === selectedId : target.type !== 'cluster',
+    );
+    const batches = groupBy(visibleLinks, ({ source, target }) =>
       [source.type, Math.min(getOpacity(source.id), getOpacity(target.id))].join(':'),
     );
 
@@ -205,8 +234,25 @@
         path.lineTo(link.target.x, link.target.y);
       }
       context.globalAlpha = Math.min(getOpacity(source.id), getOpacity(target.id));
-      context.lineWidth = (source.type === 'topic' ? 3 : 1) / Math.max(transform.k, 0.4);
+      context.lineWidth =
+        (source.type === 'topic' ? 3 : source.type === 'cluster' ? 2 : 1) / Math.max(transform.k, 0.4);
       context.stroke(path);
+    }
+  };
+
+  const drawCluster = (
+    context: CanvasRenderingContext2D,
+    node: PositionedNode & ClusterGraphNode,
+    palette: Palette,
+  ) => {
+    const outline = new Path2D();
+    outline.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+    context.fillStyle = palette.topic;
+    context.fill(outline);
+    if (node.id === selectedId || node.id === emphasizedId) {
+      context.lineWidth = 2 / transform.k;
+      context.strokeStyle = node.id === selectedId ? palette.accent : palette.outline;
+      context.stroke(outline);
     }
   };
 
@@ -217,8 +263,9 @@
   ) => {
     const { x, y } = node;
     const isCarried = node.id === carried?.node.id;
-    const emphasizedRadius = Math.max(node.radius * emphasisScale, (isCarried ? carriedRadius : 0) / transform.k);
-    const radius = node.id === emphasizedId ? emphasizedRadius : node.radius;
+    const baseRadius = getVisualRadius(node);
+    const emphasizedRadius = Math.max(baseRadius * emphasisScale, (isCarried ? carriedRadius : 0) / transform.k);
+    const radius = node.id === emphasizedId ? emphasizedRadius : baseRadius;
     const isSelected = node.id === selectedId;
     const color = screenshotStateColors[node.state][palette.theme];
     const thumbnail = radius * transform.k >= thumbnailMinRadius ? thumbnails.get(node.id, node.thumbhash) : undefined;
@@ -226,12 +273,33 @@
 
     if (thumbnail) {
       const { naturalWidth, naturalHeight } = thumbnail;
-      const size = Math.min(naturalWidth, naturalHeight);
-      const left = (naturalWidth - size) / 2;
-      outline.roundRect(x - radius, y - radius, radius * 2, radius * 2, radius * 0.3);
+      const uncropped = Math.min(1, Math.max(0, (radius * transform.k - 16) / 16));
+      const shortSide = Math.min(naturalWidth, naturalHeight);
+      const sourceWidth = shortSide + (naturalWidth - shortSide) * uncropped;
+      const sourceHeight = shortSide + (naturalHeight - shortSide) * uncropped;
+      const scale = (radius * 2) / Math.max(sourceWidth, sourceHeight);
+      const halfWidth = (sourceWidth * scale) / 2;
+      const halfHeight = (sourceHeight * scale) / 2;
+      outline.roundRect(
+        x - halfWidth,
+        y - halfHeight,
+        halfWidth * 2,
+        halfHeight * 2,
+        Math.min(halfWidth * 0.3, 8 / transform.k),
+      );
       context.save();
       context.clip(outline);
-      context.drawImage(thumbnail, left, 0, size, size, x - radius, y - radius, radius * 2, radius * 2);
+      context.drawImage(
+        thumbnail,
+        (naturalWidth - sourceWidth) / 2,
+        0,
+        sourceWidth,
+        sourceHeight,
+        x - halfWidth,
+        y - halfHeight,
+        halfWidth * 2,
+        halfHeight * 2,
+      );
       context.restore();
     } else {
       outline.arc(x, y, radius * 0.7, 0, Math.PI * 2);
@@ -249,7 +317,7 @@
   const drawTopic = (context: CanvasRenderingContext2D, node: PositionedNode & TopicGraphNode, palette: Palette) => {
     const isDropTarget = node.id === carried?.target?.id;
     const isSelected = node.id === selectedId || isDropTarget;
-    const radius = node.radius * (isDropTarget ? 1.15 : 1);
+    const radius = getVisualRadius(node) * (isDropTarget ? 1.15 : 1);
     const outline = new Path2D();
     outline.arc(node.x, node.y, radius, 0, Math.PI * 2);
     context.fillStyle = palette.topic;
@@ -261,12 +329,33 @@
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     setFont(context, `${radius}px ${palette.font}`);
-    context.fillText(node.icon, node.x, node.y + node.radius * 0.06);
+    context.fillText(node.icon, node.x, node.y + radius * 0.06);
   };
 
-  const drawTopicLabels = (context: CanvasRenderingContext2D, palette: Palette, getOpacity: (id: string) => number) => {
-    const placed: Box[] = [];
-    const topicNodes = layout.nodes
+  type Label = {
+    id: string;
+    text: string;
+    x: number;
+    y: number;
+    fontSize: number;
+    fontWeight: number;
+    opacity: number;
+    maxWidth?: number;
+  };
+
+  const truncate = (context: CanvasRenderingContext2D, text: string, maxWidth: number) => {
+    if (context.measureText(text).width <= maxWidth) {
+      return text;
+    }
+    let end = Math.floor((text.length * maxWidth) / context.measureText(text).width);
+    while (end > 1 && context.measureText(`${text.slice(0, end)}…`).width > maxWidth) {
+      end--;
+    }
+    return `${text.slice(0, end).trimEnd()}…`;
+  };
+
+  const getTopicLabels = (): Label[] =>
+    layout.nodes
       .filter((node) => node.type === 'topic')
       .sort(
         (a, b) =>
@@ -274,17 +363,76 @@
           Number(b.id === selectedId) - Number(a.id === selectedId) ||
           Number(!!a.parentId) - Number(!!b.parentId) ||
           b.count - a.count,
-      );
+      )
+      .map((node) => {
+        const [x, y] = transform.apply([node.x, node.y + getVisualRadius(node)]);
+        const [fontSize, fontWeight] = node.parentId ? [12, 500] : [14, 600];
+        return { id: node.id, text: `${node.name} · ${node.count}`, x, y: y + 3, fontSize, fontWeight, opacity: 1 };
+      });
 
+  const getClusterLabels = (): Label[] => {
+    const labels: Label[] = [];
+    const clusters = layout.nodes.filter((node) => node.type === 'cluster').sort((a, b) => b.count - a.count);
+    for (const node of clusters) {
+      const radius = node.radius * transform.k;
+      const [x, y] = transform.apply([node.x, node.y]);
+      const labelX = Math.min(width - labelMargin, Math.max(labelMargin, x));
+      const hullOffset = Math.abs(labelX - x);
+      if (radius < clusterLabelMinRadius || hullOffset > radius) {
+        continue;
+      }
+      const hullHeight = Math.sqrt(radius ** 2 - hullOffset ** 2);
+      const labelY = Math.max(y - hullHeight - 8, toolbarHeight + 28);
+      if (labelY > Math.min(height, y + hullHeight - 24)) {
+        continue;
+      }
+      labels.push({
+        id: node.id,
+        text: `${node.name} · ${node.count}`,
+        x: labelX,
+        y: labelY,
+        fontSize: 13,
+        fontWeight: 600,
+        opacity: Math.min(1, (radius - clusterLabelMinRadius) / 12 + 0.2),
+      });
+    }
+    return labels;
+  };
+
+  const getScreenshotTitles = (): Label[] => {
+    if (transform.k < titleScale) {
+      return [];
+    }
+    const labels: Label[] = [];
+    for (const node of layout.nodes) {
+      const [x, y] = transform.apply([node.x, node.y + getVisualRadius(node)]);
+      if (node.type !== 'screenshot' || x < 0 || x > width || y < 0 || y > height) {
+        continue;
+      }
+      labels.push({
+        id: node.id,
+        text: node.label,
+        x,
+        y: y + 2,
+        fontSize: 12,
+        fontWeight: 400,
+        opacity: Math.min(1, transform.k - titleScale + 0.2),
+        maxWidth: transform.k * 20,
+      });
+    }
+    return labels;
+  };
+
+  const drawLabels = (context: CanvasRenderingContext2D, palette: Palette, getOpacity: (id: string) => number) => {
+    const placed: Box[] = [];
     context.textAlign = 'center';
     context.textBaseline = 'top';
-    for (const node of topicNodes) {
-      const [x, y] = transform.apply([node.x, node.y + node.radius]);
-      const fontSize = node.parentId ? 12 : 14;
-      const text = `${node.name} · ${node.count}`;
-      setFont(context, `${node.parentId ? 500 : 600} ${fontSize}px ${palette.font}`);
+    for (const label of [...getTopicLabels(), ...getClusterLabels(), ...getScreenshotTitles()]) {
+      const { id, x, y, fontSize, fontWeight, maxWidth } = label;
+      setFont(context, `${fontWeight} ${fontSize}px ${palette.font}`);
+      const text = maxWidth ? truncate(context, label.text, maxWidth) : label.text;
       const halfWidth = context.measureText(text).width / 2;
-      const box = { left: x - halfWidth - 4, right: x + halfWidth + 4, top: y + 3, bottom: y + fontSize + 8 };
+      const box = { left: x - halfWidth - 4, right: x + halfWidth + 4, top: y, bottom: y + fontSize + 5 };
       const isOverlapping = placed.some(
         (other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top,
       );
@@ -293,7 +441,7 @@
       }
 
       placed.push(box);
-      const opacity = getOpacity(node.id);
+      const opacity = getOpacity(id) * label.opacity;
       const background = new Path2D();
       background.roundRect(box.left - 2, box.top, box.right - box.left + 4, box.bottom - box.top, 7);
       context.globalAlpha = opacity * 0.85;
@@ -301,7 +449,7 @@
       context.fill(background);
       context.globalAlpha = opacity;
       context.fillStyle = palette.text;
-      context.fillText(text, x, y + 5);
+      context.fillText(text, x, y + 2);
     }
   };
 
@@ -324,7 +472,8 @@
     const inactiveOpacity = highlightedIds ? fadedOpacity : hoverFadedOpacity;
     const getOpacity = (id: string) => {
       const isActive = !activeIds || activeIds.has(id) || id === emphasizedId;
-      const isTopic = layout.get(id)?.type === 'topic';
+      const type = layout.get(id)?.type;
+      const isTopic = type === 'topic' || type === 'cluster';
       if (isActive || (isTopic && carried)) {
         return 1;
       }
@@ -353,13 +502,15 @@
       context.globalAlpha = getOpacity(node.id);
       if (node.type === 'topic') {
         drawTopic(context, node, palette);
+      } else if (node.type === 'cluster') {
+        drawCluster(context, node, palette);
       } else {
         drawScreenshot(context, node, palette);
       }
     }
 
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawTopicLabels(context, palette, getOpacity);
+    drawLabels(context, palette, getOpacity);
     context.globalAlpha = 1;
     thumbnails.trim();
   };
@@ -379,7 +530,12 @@
   };
 
   export const focus = (ids?: ReadonlySet<string>) => {
-    setView(() => getFittingTransform(ids));
+    setView(() => getFittingTransform(ids && (({ id }) => ids.has(id))));
+    requestDraw();
+  };
+
+  export const focusGroup = (groupId: string) => {
+    setView(() => getFittingTransform((node) => layout.isWithin(node, groupId)));
     requestDraw();
   };
 
@@ -422,7 +578,7 @@
     }
     const start = toLocalPoint(event);
     pressed = { node: findNode(start), start, moved: false };
-    if (pressed.node) {
+    if (pressed.node && pressed.node.type !== 'cluster') {
       canvas?.setPointerCapture(event.pointerId);
     }
   };
@@ -431,19 +587,20 @@
     const point = toLocalPoint(event);
     if (!pressed) {
       const node = event.pointerType === 'touch' ? undefined : findNode(point);
-      hovered = node && { node, point };
+      const isBackground = !node || (node.type === 'cluster' && isShowingThumbnails());
+      hovered = isBackground ? undefined : { node, point };
       return;
     }
 
     if (Math.hypot(point.x - pressed.start.x, point.y - pressed.start.y) > clickTolerance) {
       pressed.moved = true;
     }
-    if (pressed.node && pressed.moved) {
+    if (pressed.node && pressed.node.type !== 'cluster' && pressed.moved) {
       const [x, y] = transform.invert([point.x, point.y]);
       hovered = undefined;
       setView();
       if (pressed.node.type === 'screenshot') {
-        const topic = layout.findTopic(x, y, 10 / transform.k);
+        const topic = layout.findTopic(x, y, (node, distance) => distance <= getVisualRadius(node) + 10 / transform.k);
         const dropLabel = topic && getDropLabel(pressed.node.id, topic.id);
         layout.carry(pressed.node, x, y);
         carried = { node: pressed.node, point, target: dropLabel ? { id: topic.id, label: dropLabel } : undefined };
@@ -455,7 +612,7 @@
   };
 
   const releasePointer = () => {
-    if (pressed?.node) {
+    if (pressed?.node && pressed.node.type !== 'cluster') {
       layout.release(pressed.node);
     }
     if (carried) {
@@ -536,7 +693,7 @@
     <div
       class="pointer-events-none absolute z-10 w-56 overflow-hidden rounded-xl border border-light-200 bg-light shadow-lg"
       style:left="{Math.max(8, point.x + 18 + previewWidth > width ? point.x - 18 - previewWidth : point.x + 18)}px"
-      style:top="{Math.max(8, Math.min(point.y + 18, height - (node.type === 'topic' ? 72 : previewHeight)))}px"
+      style:top="{Math.max(8, Math.min(point.y + 18, height - (node.type === 'screenshot' ? previewHeight : 72)))}px"
       data-testid="screenshot-graph-preview"
       in:fade={{ duration: 100, delay: 120 }}
     >
