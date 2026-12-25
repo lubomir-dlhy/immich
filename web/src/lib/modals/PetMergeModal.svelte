@@ -34,7 +34,7 @@
 <FormModal
   title={$t('merge_pets')}
   submitColor="primary"
-  submitText={$t('merge')}
+  submitText={$t('merge_pets')}
   disabled={!target}
   {onClose}
   {onSubmit}
@@ -43,7 +43,7 @@
 
   <div class="flex items-center justify-center gap-5">
     <div class="w-28 text-center">
-      <PetThumbnail pet={source} class="aspect-square rounded-full shadow-md" />
+      <PetThumbnail pet={source} class="aspect-square rounded-full" />
       <p class="mt-2 truncate font-medium">{source.name || $t('unrecognized_pet')}</p>
     </div>
 
@@ -51,7 +51,7 @@
 
     {#if target}
       <div class="w-32 text-center">
-        <PetThumbnail pet={target} class="aspect-square rounded-full shadow-md ring-2 ring-immich-primary" />
+        <PetThumbnail pet={target} class="aspect-square rounded-full" />
         <p class="mt-2 truncate font-medium">{target.name || $t('unrecognized_pet')}</p>
       </div>
     {/if}
@@ -61,14 +61,18 @@
     {#each candidates as pet (pet.id)}
       <button
         type="button"
-        class="min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
-        class:bg-gray-100={pet.id === targetId}
-        class:dark:bg-gray-800={pet.id === targetId}
+        class={[
+          'min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary',
+          pet.id === targetId && 'bg-primary/10 ring-2 ring-primary',
+        ]}
+        aria-pressed={pet.id === targetId}
         onclick={() => (targetId = pet.id)}
       >
-        <PetThumbnail {pet} class="aspect-square rounded-full shadow-sm" />
+        <PetThumbnail {pet} class="aspect-square rounded-full" />
         <p class="mt-1 truncate text-xs">{pet.name || $t('unrecognized_pet')}</p>
       </button>
+    {:else}
+      <p class="col-span-full text-sm text-light-600">{$t('no_pets_found')}</p>
     {/each}
   </div>
 </FormModal>

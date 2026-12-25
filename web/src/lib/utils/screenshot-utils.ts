@@ -28,6 +28,20 @@ export const parseScreenshotFilter = (searchParams: Pick<URLSearchParams, 'get'>
   };
 };
 
+const defaultGraphStates = [ScreenshotState.Inbox, ScreenshotState.Later, ScreenshotState.Done];
+
+export const parseScreenshotStates = (value: string | null): ReadonlySet<ScreenshotState> =>
+  new Set(
+    value === null
+      ? defaultGraphStates
+      : value.split(',').filter((state): state is ScreenshotState => screenshotStates.has(state)),
+  );
+
+export const formatScreenshotStates = (states: ReadonlySet<ScreenshotState>) => {
+  const isDefault = states.size === defaultGraphStates.length && defaultGraphStates.every((state) => states.has(state));
+  return isDefault ? undefined : [...states].join(',') || 'none';
+};
+
 export const matchesScreenshotFilter = (
   screenshot: Pick<ScreenshotResponseDto, 'state' | 'topics'>,
   { state, topicId }: Pick<ScreenshotFilter, 'state' | 'topicId'>,

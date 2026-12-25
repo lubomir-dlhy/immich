@@ -1,13 +1,10 @@
 <script lang="ts">
   import ScreenshotImage from '#lib/components/screenshots/ScreenshotImage.svelte';
-  import ScreenshotKindBadge from '#lib/components/screenshots/ScreenshotKindBadge.svelte';
   import ScreenshotLinks from '#lib/components/screenshots/ScreenshotLinks.svelte';
   import { getScreenshotActions } from '#lib/services/screenshot.service.ts';
-  import { locale } from '#lib/stores/preferences.store.ts';
   import { AssetMediaSize, type ScreenshotResponseDto } from '@immich/sdk';
   import { ActionButton, ContextMenuButton, Icon, type ActionItem } from '@immich/ui';
   import { mdiChevronDown } from '@mdi/js';
-  import { DateTime } from 'luxon';
   import { t } from 'svelte-i18n';
   import { slide } from 'svelte/transition';
 
@@ -26,9 +23,6 @@
   const title = $derived(screenshot.title || screenshot.asset.originalFileName);
   const titleId = $derived(`screenshot-title-${screenshot.assetId}`);
   const keyPointsId = $derived(`screenshot-key-points-${screenshot.assetId}`);
-  const date = $derived(
-    DateTime.fromISO(screenshot.asset.fileCreatedAt).toLocaleString(DateTime.DATE_MED, { locale: $locale }),
-  );
   const actions = $derived(getScreenshotActions($t, screenshot));
   const stateActions = $derived(
     [actions.StudyLater, actions.Done, actions.MoveToInbox].filter((action) => isVisible(action)),
@@ -46,13 +40,13 @@
 </script>
 
 <article
-  class="group/card flex flex-col overflow-hidden rounded-2xl border border-light-200 bg-light shadow-xs transition-shadow duration-200 focus-within:shadow-md hover:shadow-md"
+  class="flex flex-col overflow-hidden rounded-2xl border border-light-200 bg-light"
   aria-labelledby={titleId}
   data-testid="screenshot-card"
 >
   <button
     type="button"
-    class="relative block w-full overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+    class="block w-full overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
     aria-label={$t('view_screenshot', { values: { title } })}
     onclick={() => onOpen(screenshot.assetId)}
   >
@@ -61,22 +55,12 @@
       thumbhash={screenshot.asset.thumbhash}
       size={AssetMediaSize.Preview}
       fit="contain"
-      class="aspect-4/3 w-full transition-transform duration-500 group-hover/card:scale-[1.015]"
+      class="aspect-4/3 w-full transition-opacity hover:opacity-85"
     />
-    <span
-      class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-black/35 to-transparent"
-      aria-hidden="true"
-    ></span>
-    <ScreenshotKindBadge kind={screenshot.kind} class="absolute inset-s-3 top-3" />
   </button>
 
   <div class="flex grow flex-col gap-3 p-4">
-    <div>
-      <h3 id={titleId} class="line-clamp-2 leading-snug font-medium text-dark" {title}>{title}</h3>
-      <p class="mt-1 text-xs text-light-600">
-        <time datetime={screenshot.asset.fileCreatedAt}>{date}</time>
-      </p>
-    </div>
+    <h3 id={titleId} class="line-clamp-2 leading-snug font-medium text-dark" {title}>{title}</h3>
 
     {#if screenshot.topics.length > 0}
       <ul class="flex flex-wrap gap-1.5" aria-label={$t('screenshot_topics')}>
@@ -126,12 +110,9 @@
           />
         </button>
         {#if showKeyPoints}
-          <ul id={keyPointsId} class="mt-2 flex flex-col gap-1.5 text-sm text-light-700" transition:slide>
+          <ul id={keyPointsId} class="mt-2 list-disc space-y-1.5 ps-4 text-sm text-light-700" transition:slide>
             {#each screenshot.keyPoints as point, index (index)}
-              <li class="flex gap-2">
-                <span class="mt-2 size-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true"></span>
-                <span>{point}</span>
-              </li>
+              <li>{point}</li>
             {/each}
           </ul>
         {/if}
@@ -149,7 +130,7 @@
     {/if}
   </div>
 
-  <div class="flex items-center gap-1 border-t border-light-200 px-2 py-1.5">
+  <div class="flex items-center gap-1 px-2 pb-2">
     {#each primaryActions as action (action.title)}
       <ActionButton {action} type="button" />
     {/each}

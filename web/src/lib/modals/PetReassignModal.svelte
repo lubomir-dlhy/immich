@@ -31,14 +31,16 @@
   };
 </script>
 
-<FormModal title={$t('reassign_pet_photos')} submitColor="primary" submitText={$t('reassign')} {onClose} {onSubmit}>
-  <p class="mb-5 text-sm text-gray-500 dark:text-gray-300">
-    {$t('reassign_pet_photos_description', { values: { count: assetIds.length } })}
-  </p>
-
+<FormModal
+  title={$t('reassign_pet_photos')}
+  submitColor="primary"
+  submitText={$t('reassign_pet_photos_submit', { values: { count: assetIds.length } })}
+  {onClose}
+  {onSubmit}
+>
   <div class="flex items-center justify-center gap-5">
     <div class="w-28 text-center">
-      <PetThumbnail pet={source} class="aspect-square rounded-full shadow-md" />
+      <PetThumbnail pet={source} class="aspect-square rounded-full" />
       <p class="mt-2 truncate font-medium">{source.name || $t('unrecognized_pet')}</p>
     </div>
 
@@ -46,13 +48,13 @@
 
     {#if target}
       <div class="w-28 text-center">
-        <PetThumbnail pet={target} class="aspect-square rounded-full shadow-md ring-2 ring-immich-primary" />
+        <PetThumbnail pet={target} class="aspect-square rounded-full" />
         <p class="mt-2 truncate font-medium">{target.name || $t('unrecognized_pet')}</p>
       </div>
     {:else}
       <div class="flex w-28 flex-col items-center text-center">
         <div
-          class="flex aspect-square w-full items-center justify-center rounded-full bg-primary/10 text-primary ring-2 ring-immich-primary dark:bg-immich-dark-primary/15 dark:text-immich-dark-primary"
+          class="flex aspect-square w-full items-center justify-center rounded-full bg-primary/10 text-primary dark:bg-immich-dark-primary/15 dark:text-immich-dark-primary"
         >
           <Icon icon={mdiPawOutline} size="54" />
         </div>
@@ -64,9 +66,11 @@
   <div class="mt-6 grid max-h-56 grid-cols-3 gap-3 overflow-y-auto p-1 sm:grid-cols-4">
     <button
       type="button"
-      class="min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
-      class:bg-gray-100={!targetId}
-      class:dark:bg-gray-800={!targetId}
+      class={[
+        'min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary',
+        !targetId && 'bg-primary/10 ring-2 ring-primary',
+      ]}
+      aria-pressed={!targetId}
       onclick={() => (targetId = undefined)}
     >
       <div
@@ -80,12 +84,14 @@
     {#each candidates as pet (pet.id)}
       <button
         type="button"
-        class="min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
-        class:bg-gray-100={pet.id === targetId}
-        class:dark:bg-gray-800={pet.id === targetId}
+        class={[
+          'min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary',
+          pet.id === targetId && 'bg-primary/10 ring-2 ring-primary',
+        ]}
+        aria-pressed={pet.id === targetId}
         onclick={() => (targetId = pet.id)}
       >
-        <PetThumbnail {pet} class="aspect-square rounded-full shadow-sm" />
+        <PetThumbnail {pet} class="aspect-square rounded-full" />
         <p class="mt-1 truncate text-xs">{pet.name || $t('unrecognized_pet')}</p>
       </button>
     {/each}

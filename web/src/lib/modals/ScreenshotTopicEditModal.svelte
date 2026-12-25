@@ -8,7 +8,6 @@
   import { getSubtopics, getTopLevelTopics } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotTopicResponseDto } from '@immich/sdk';
   import { Field, FormModal, Input, Select, type SelectOption } from '@immich/ui';
-  import { mdiShapeOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -100,9 +99,8 @@
     : initialParentId
       ? $t('new_screenshot_subtopic')
       : $t('new_screenshot_topic')}
-  icon={mdiShapeOutline}
   size="small"
-  submitText={topic ? $t('save') : $t('create')}
+  submitText={topic ? $t('save') : $t('create_screenshot_topic')}
   disabled={!trimmedName}
   onClose={() => onClose()}
   {onSubmit}
@@ -113,7 +111,7 @@
         <Input bind:value={icon} maxlength={16} class="text-center text-xl" />
       </Field>
       <Field label={$t('name')} required class="grow">
-        <Input bind:value={name} maxlength={60} placeholder={$t('screenshot_topic_name_placeholder')} />
+        <Input bind:value={name} maxlength={60} />
       </Field>
     </div>
 

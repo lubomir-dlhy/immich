@@ -24,7 +24,7 @@
     type AssetPetResponseDto,
     type AssetResponseDto,
   } from '@immich/sdk';
-  import { Icon, IconButton, LoadingSpinner, Text, modalManager, toastManager } from '@immich/ui';
+  import { Button, IconButton, LoadingSpinner, Text, modalManager, toastManager } from '@immich/ui';
   import {
     mdiCallMerge,
     mdiCat,
@@ -193,7 +193,6 @@
       sighting,
       trackIds: [sighting.trackId],
       name: displayName,
-      timeLabel: $t('image'),
       imageUrl: thumbnailUrl,
       canReject: isOwner,
     });
@@ -414,12 +413,12 @@
 
     {#if asset.type === AssetTypeEnum.Video}
       {#if videoPetSummaries.length > 0}
-        <div class="mt-2 space-y-2">
-          {#each displayedVideoPetSummaries as summary, index (summary.id)}
+        <div class="-mx-2 mt-1">
+          {#each displayedVideoPetSummaries as summary (summary.id)}
             {const isNamed = $derived(Boolean(summary.representative.pet?.name))}
             <div
               role="group"
-              class="group flex items-center gap-3 rounded-xl border border-gray-200 px-3 py-2 transition-colors hover:bg-gray-50 data-[selected=true]:border-immich-primary data-[selected=true]:bg-immich-primary/10 data-[selected=true]:ring-2 data-[selected=true]:ring-immich-primary/40 dark:border-gray-700 dark:hover:bg-gray-800 dark:data-[selected=true]:border-immich-dark-primary dark:data-[selected=true]:bg-immich-dark-primary/10 dark:data-[selected=true]:ring-immich-dark-primary/40"
+              class="group flex items-center gap-1 rounded-xl px-2 py-1.5 transition-colors hover:bg-subtle data-[selected=true]:bg-primary/10"
               data-video-pet-summary={summary.id}
               data-active="false"
               data-selected={selectedVideoSummaryId === summary.id}
@@ -428,55 +427,27 @@
             >
               <button
                 type="button"
-                class="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-immich-primary dark:focus-visible:ring-immich-dark-primary"
+                class="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 aria-label={`${summary.name}, ${formatVideoTime(summary.startMs)}`}
                 onclick={() => focusVideoSummary(summary)}
               >
-                <span class="relative size-11 shrink-0">
-                  <PetSightingThumbnail
-                    sighting={summary.representative}
-                    name={summary.name}
-                    class="size-11 rounded-lg ring-1 ring-black/10"
-                  />
-                  <span
-                    class="absolute -top-1 -left-1 flex size-5 items-center justify-center rounded-full bg-gray-700 text-[10px] font-bold text-white shadow-sm group-data-[active=true]:bg-immich-primary dark:group-data-[active=true]:bg-immich-dark-primary dark:group-data-[active=true]:text-black"
-                  >
-                    {index + 1}
-                  </span>
-                </span>
+                <PetSightingThumbnail
+                  sighting={summary.representative}
+                  name={summary.name}
+                  class="size-11 shrink-0 rounded-lg ring-primary group-data-[active=true]:ring-2"
+                />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate font-medium">{summary.name}</span>
-                  <span class="block truncate text-xs text-gray-500 capitalize dark:text-gray-400">
-                    {summary.species} · {formatVideoTime(summary.startMs)}–{formatVideoTime(summary.endMs)}
-                    {#if summary.trackIds.size > 1}
-                      · {$t('pet_appearances', { values: { count: summary.trackIds.size } })}
-                    {/if}
+                  <span class="block truncate text-xs text-light-600">
+                    {formatVideoTime(summary.startMs)}–{formatVideoTime(summary.endMs)}
                   </span>
                 </span>
-                <span
-                  class="hidden size-2 shrink-0 rounded-full bg-emerald-500 group-data-[active=true]:block"
-                  title={$t('present_now')}
-                ></span>
               </button>
               <div class="flex shrink-0 items-center gap-1">
-                {#if summary.petId}
-                  <a
-                    class="flex size-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 hover:text-immich-primary focus-visible:ring-2 focus-visible:ring-immich-primary dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-immich-dark-primary"
-                    href={Route.search({ petIds: [summary.petId] })}
-                    aria-label={`${$t('photos')} ${summary.name}`}
-                    title={$t('photos')}
-                  >
-                    <Icon icon={mdiImageMultipleOutline} size="18" />
-                  </a>
-                {/if}
                 {#if !isNamed}
-                  <button
-                    type="button"
-                    class="rounded-lg bg-immich-primary px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-immich-primary/90 focus-visible:ring-2 focus-visible:ring-immich-primary focus-visible:ring-offset-2 dark:bg-immich-dark-primary dark:text-black"
-                    onclick={() => void editVideoSummary(summary)}
-                  >
+                  <Button size="tiny" variant="ghost" onclick={() => void editVideoSummary(summary)}>
                     {$t('identify_pet')}
-                  </button>
+                  </Button>
                 {/if}
                 {#if isNamed || summary.petId || isOwner}
                   <ButtonContextMenu
@@ -493,7 +464,12 @@
                         onClick={() => void editVideoSummary(summary)}
                       />
                     {/if}
-                    {#if summary.representative.pet}
+                    {#if summary.petId}
+                      <MenuOption
+                        icon={mdiImageMultipleOutline}
+                        text={$t('photos')}
+                        onClick={() => void goto(Route.search({ petIds: [summary.petId!] }))}
+                      />
                       <MenuOption
                         icon={mdiCallMerge}
                         text={$t('merge_pets')}
@@ -514,8 +490,8 @@
           {/each}
         </div>
 
-        <div class="relative mt-3 h-5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
-          {#each videoPetSummaries as summary, index (summary.id)}
+        <div class="relative mt-3 h-5 overflow-hidden rounded-sm bg-light-200">
+          {#each videoPetSummaries as summary (summary.id)}
             {#each [...summary.trackIds] as trackId (trackId)}
               {const trackSightings = $derived(summary.sightings.filter((sighting) => sighting.trackId === trackId))}
               {const startMs = $derived(Math.min(...trackSightings.map(({ frameTimestampMs }) => frameTimestampMs)))}
@@ -531,15 +507,14 @@
               )}
               <button
                 type="button"
-                class="absolute top-1 h-3 min-w-1 rounded-full transition-all hover:top-0.5 hover:h-4 {index % 3 === 0
-                  ? 'bg-immich-primary dark:bg-immich-dark-primary'
-                  : index % 3 === 1
-                    ? 'bg-amber-500'
-                    : 'bg-cyan-500'}"
+                class={[
+                  'absolute inset-y-0 min-w-1 outline-none focus-visible:ring-2 focus-visible:ring-dark focus-visible:ring-inset',
+                  selectedVideoSummaryId === summary.id ? 'z-1 bg-primary' : 'bg-light-400 hover:bg-light-500',
+                ]}
                 style:left={`${(startMs / Math.max(asset.duration ?? 1, 1)) * 100}%`}
                 style:width={`${Math.max(((endMs - startMs) / Math.max(asset.duration ?? 1, 1)) * 100, 0.75)}%`}
-                aria-label={`${summary.name} at ${formatVideoTime(startMs)}`}
-                title={`${summary.name} · ${formatVideoTime(startMs)}`}
+                aria-label={`${summary.name}, ${formatVideoTime(startMs)}`}
+                title={`${summary.name}, ${formatVideoTime(startMs)}`}
                 onclick={() => focusVideoSighting(summary, firstSighting)}
               ></button>
             {/each}
@@ -549,7 +524,7 @@
         {#if videoPetSummaries.length > 3}
           <button
             type="button"
-            class="mt-2 text-xs font-medium text-immich-primary hover:underline dark:text-immich-dark-primary"
+            class="mt-2 text-xs font-medium text-primary hover:underline"
             onclick={() => (showAllTracks = !showAllTracks)}
           >
             {showAllTracks
@@ -580,9 +555,10 @@
               aria-label={displayName}
             >
               <div
-                class="aspect-square w-full overflow-hidden rounded-xl bg-gray-200 shadow-md transition-all duration-200 group-focus-within:outline-2 group-focus-within:outline-offset-2 group-focus-within:outline-immich-primary group-hover:scale-[1.015] dark:bg-gray-700 dark:group-focus-within:outline-immich-dark-primary {isHighlighted
-                  ? 'ring-2 ring-immich-primary dark:ring-immich-dark-primary'
-                  : 'ring-1 ring-black/5'}"
+                class={[
+                  'aspect-square w-full overflow-hidden rounded-xl bg-light-200 ring-primary group-focus-within:ring-2',
+                  isHighlighted && 'ring-2',
+                ]}
               >
                 <svg
                   class="size-full"
@@ -599,10 +575,9 @@
                 </svg>
               </div>
 
-              <p class="mt-1 truncate font-medium" title={displayName}>
-                {displayName}
-              </p>
-              <p class="truncate text-xs font-light text-gray-500 capitalize dark:text-gray-400">{sighting.species}</p>
+              {#if sighting.pet?.name}
+                <p class="mt-1 truncate font-medium" title={displayName}>{displayName}</p>
+              {/if}
             </a>
             <div class="absolute top-1 right-1">
               <ButtonContextMenu
@@ -631,11 +606,6 @@
                     text={$t('merge_pets')}
                     onClick={() => void mergePhotoPet(sighting)}
                   />
-                  <MenuOption
-                    icon={mdiImageMultipleOutline}
-                    text={$t('photos')}
-                    onClick={() => void goto(Route.search({ petIds: [sighting.pet!.id] }))}
-                  />
                 {/if}
                 {#if isOwner || sighting.pet}
                   <MenuOption
@@ -647,15 +617,15 @@
               </ButtonContextMenu>
             </div>
             {#if !sighting.pet?.name}
-              <div class="absolute inset-x-1 bottom-11 flex justify-center">
-                <button
-                  type="button"
-                  class="max-w-full truncate rounded-lg bg-black/70 px-2 py-1 text-xs font-semibold text-white shadow-sm backdrop-blur-sm hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white"
-                  onclick={() => void editPhotoSighting(sighting)}
-                >
-                  {$t('identify_pet')}
-                </button>
-              </div>
+              <Button
+                size="tiny"
+                variant="ghost"
+                fullWidth
+                class="mt-1"
+                onclick={() => void editPhotoSighting(sighting)}
+              >
+                {$t('identify_pet')}
+              </Button>
             {/if}
           </div>
         {/each}

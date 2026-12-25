@@ -28,7 +28,7 @@
     <p class="line-clamp-2 text-sm/snug font-medium text-dark">{node.label}</p>
     {#if screenshot && screenshot.topics.length > 0}
       <p class="truncate text-xs text-light-600">
-        {screenshot.topics.map(({ icon, name }) => `${icon ?? ''} ${name}`.trim()).join(' · ')}
+        {screenshot.topics.map(({ icon, name }) => `${icon ?? ''} ${name}`.trim()).join(', ')}
       </p>
     {/if}
   </div>

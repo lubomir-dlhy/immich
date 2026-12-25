@@ -143,13 +143,13 @@
     onAction: mergePet,
   };
   const MarkAsDog: ActionItem = {
-    title: $t('pet_category_dog'),
+    title: $t('mark_as_dog'),
     icon: mdiDog,
     $if: () => pet.species !== Species.Dog,
     onAction: () => setSpecies(Species.Dog),
   };
   const MarkAsCat: ActionItem = {
-    title: $t('pet_category_cat'),
+    title: $t('mark_as_cat'),
     icon: mdiCat,
     $if: () => pet.species !== Species.Cat,
     onAction: () => setSpecies(Species.Cat),
@@ -165,7 +165,7 @@
     <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
       <div class="relative w-fit p-4 pt-12 sm:px-6">
         <section class="flex w-72 items-center sm:w-96">
-          <PetThumbnail {pet} class="size-14 shrink-0 rounded-full shadow-md ring-1 ring-black/10" />
+          <PetThumbnail {pet} class="size-14 shrink-0 rounded-full" />
           <div class="min-w-0 flex-1 px-4">
             <form
               onsubmit={(event) => {
@@ -182,8 +182,8 @@
                 onblur={() => void saveName()}
               />
             </form>
-            <p class="text-sm text-gray-500 capitalize dark:text-gray-400">
-              {pet.species} · {$t('assets_count', { values: { count: pet.assetCount ?? 0 } })}
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+              {$t('assets_count', { values: { count: pet.assetCount ?? 0 } })}
             </p>
           </div>
         </section>

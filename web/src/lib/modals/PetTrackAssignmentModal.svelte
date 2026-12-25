@@ -29,7 +29,7 @@
     sighting: AssetPetResponseDto;
     trackIds: string[];
     name: string;
-    timeLabel: string;
+    timeLabel?: string;
     imageUrl?: string;
     canReject: boolean;
     onClose: (updated?: boolean) => void;
@@ -132,41 +132,42 @@
     );
 </script>
 
+{#snippet segments(label: string, value: string, options: { label: string; value: string; onSelect: () => void }[])}
+  <div class="grid grid-cols-2 rounded-lg bg-subtle p-1" role="group" aria-label={label}>
+    {#each options as option (option.value)}
+      <button
+        type="button"
+        class={[
+          'rounded-md px-2 py-1.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          value === option.value ? 'bg-light text-primary' : 'text-light-600 hover:text-dark',
+        ]}
+        aria-pressed={value === option.value}
+        onclick={option.onSelect}
+      >
+        {option.label}
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <Modal title={currentPet ? $t('change_pet') : $t('identify_pet')} size="small" {onClose}>
   <ModalBody>
-    <div class="flex items-center gap-3 rounded-xl bg-gray-100 p-2.5 dark:bg-gray-800">
-      <PetSightingThumbnail {sighting} {name} {imageUrl} class="size-14 shrink-0 rounded-lg ring-1 ring-black/10" />
+    <div class="flex items-center gap-3">
+      <PetSightingThumbnail {sighting} {name} {imageUrl} class="size-14 shrink-0 rounded-lg" />
       <div class="min-w-0">
         <p class="truncate text-sm font-semibold">{name}</p>
-        <p class="truncate text-xs text-gray-500 capitalize dark:text-gray-400">{sighting.species} · {timeLabel}</p>
+        {#if timeLabel}
+          <p class="truncate text-xs text-light-600">{timeLabel}</p>
+        {/if}
       </div>
     </div>
 
     {#if trackIds.length > 1}
-      <div
-        class="mt-3 grid grid-cols-2 rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
-        aria-label={$t('assignment_scope')}
-      >
-        <button
-          type="button"
-          class="rounded-md px-2 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-immich-primary {scope ===
-          'track'
-            ? 'bg-white text-immich-primary shadow-sm dark:bg-gray-700 dark:text-immich-dark-primary'
-            : 'text-gray-500 dark:text-gray-300'}"
-          onclick={() => (scope = 'track')}
-        >
-          {$t('this_clip')}
-        </button>
-        <button
-          type="button"
-          class="rounded-md px-2 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-immich-primary {scope ===
-          'video'
-            ? 'bg-white text-immich-primary shadow-sm dark:bg-gray-700 dark:text-immich-dark-primary'
-            : 'text-gray-500 dark:text-gray-300'}"
-          onclick={() => (scope = 'video')}
-        >
-          {$t('all_in_video')}
-        </button>
+      <div class="mt-3">
+        {@render segments($t('assignment_scope'), scope, [
+          { label: $t('this_clip'), value: 'track', onSelect: () => (scope = 'track') },
+          { label: $t('all_in_video'), value: 'video', onSelect: () => (scope = 'video') },
+        ])}
       </div>
     {/if}
 
@@ -183,30 +184,16 @@
           placeholder="{$t('pet_name')}…"
           bind:value={newName}
         />
-        <div class="grid grid-cols-2 gap-2">
-          <Button
-            size="small"
-            fullWidth
-            variant={newSpecies === Species.Dog ? 'filled' : 'outline'}
-            onclick={() => (newSpecies = Species.Dog)}
-          >
-            {$t('pet_category_dog')}
-          </Button>
-          <Button
-            size="small"
-            fullWidth
-            variant={newSpecies === Species.Cat ? 'filled' : 'outline'}
-            onclick={() => (newSpecies = Species.Cat)}
-          >
-            {$t('pet_category_cat')}
-          </Button>
-        </div>
+        {@render segments($t('pet_category'), newSpecies, [
+          { label: $t('pet_category_dog'), value: Species.Dog, onSelect: () => (newSpecies = Species.Dog) },
+          { label: $t('pet_category_cat'), value: Species.Cat, onSelect: () => (newSpecies = Species.Cat) },
+        ])}
         <div class="grid grid-cols-2 gap-2">
           <Button size="small" fullWidth variant="outline" onclick={() => (creating = false)} disabled={saving}>
             {$t('cancel')}
           </Button>
           <Button size="small" fullWidth onclick={createPet} loading={saving}>
-            {$t('create')}
+            {$t('create_new_pet')}
           </Button>
         </div>
       </div>
@@ -219,18 +206,15 @@
             {const matchPercentage = $derived(getMatchPercentage(suggestion.distance))}
             <button
               type="button"
-              class="relative min-w-0 rounded-xl p-1.5 text-center hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
+              class="min-w-0 rounded-xl p-1.5 text-center hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
               onclick={() => assignPet(pet)}
               disabled={saving}
-              title={$t('match_percentage', { values: { value: matchPercentage } })}
             >
               <PetThumbnail {pet} class="mx-auto aspect-square w-full rounded-lg" />
-              <span
-                class="absolute top-2 right-2 rounded-full bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm backdrop-blur-sm"
-              >
-                {matchPercentage}%
-              </span>
               <p class="mt-1 truncate text-xs font-medium">{pet.name || $t('unrecognized_pet')}</p>
+              <p class="text-xs text-light-600">
+                {$t('match_percentage', { values: { value: matchPercentage } })}
+              </p>
             </button>
           {/each}
         </div>
@@ -255,11 +239,10 @@
             disabled={saving}
           >
             <PetThumbnail {pet} class="size-9 shrink-0 rounded-full" />
-            <span class="min-w-0">
-              <span class="block truncate text-sm font-medium">{pet.name || $t('unrecognized_pet')}</span>
-              <span class="block truncate text-xs text-gray-500 capitalize dark:text-gray-400">{pet.species}</span>
-            </span>
+            <span class="truncate text-sm font-medium">{pet.name || $t('unrecognized_pet')}</span>
           </button>
+        {:else}
+          <p class="p-2 text-sm text-light-600">{$t('no_pets_found')}</p>
         {/each}
       </div>
 

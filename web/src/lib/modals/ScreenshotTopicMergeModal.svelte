@@ -4,7 +4,6 @@
   import { sortTopicsAsTree } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotTopicResponseDto } from '@immich/sdk';
   import { FormModal, Text } from '@immich/ui';
-  import { mdiCallMerge } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -32,9 +31,8 @@
 
 <FormModal
   title={$t('merge_screenshot_topic')}
-  icon={mdiCallMerge}
   size="small"
-  submitText={$t('merge')}
+  submitText={$t('merge_screenshot_topic')}
   disabled={!targetId}
   onClose={() => onClose()}
   {onSubmit}
@@ -53,11 +51,8 @@
         ]}
       >
         <input type="radio" class="sr-only" name="merge-target" value={topic.id} bind:group={targetId} />
-        <span class="flex size-8 items-center justify-center rounded-lg bg-light-100 text-lg" aria-hidden="true">
-          {topic.icon || '🗂️'}
-        </span>
+        <span class="text-lg" aria-hidden="true">{topic.icon || '🗂️'}</span>
         <span class="grow truncate text-sm font-medium">{topic.name}</span>
-        <span class="text-xs text-light-600 tabular-nums">{topic.count}</span>
       </label>
     {:else}
       <Text size="small" color="muted">{$t('no_other_screenshot_topics')}</Text>

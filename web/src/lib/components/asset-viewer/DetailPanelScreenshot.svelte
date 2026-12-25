@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ScreenshotKindBadge from '#lib/components/screenshots/ScreenshotKindBadge.svelte';
   import ScreenshotLinks from '#lib/components/screenshots/ScreenshotLinks.svelte';
   import { createAssetScreenshotQuery } from '#lib/components/screenshots/asset-screenshot.svelte.ts';
   import { Route } from '#lib/route.ts';
@@ -37,19 +36,20 @@
       </Link>
     </div>
 
-    <div class="flex flex-col gap-3 rounded-2xl border border-light-200 p-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <ScreenshotKindBadge kind={screenshot.kind} variant="subtle" />
-        {#each screenshot.topics as topic (topic.id)}
-          <a
-            href={Route.screenshots({ topic: topic.id })}
-            class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary outline-none hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <span aria-hidden="true">{topic.icon || '🗂️'}</span>
-            {topic.name}
-          </a>
-        {/each}
-      </div>
+    <div class="flex flex-col gap-3">
+      {#if screenshot.topics.length > 0}
+        <div class="flex flex-wrap items-center gap-2">
+          {#each screenshot.topics as topic (topic.id)}
+            <a
+              href={Route.screenshots({ topic: topic.id })}
+              class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary outline-none hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span aria-hidden="true">{topic.icon || '🗂️'}</span>
+              {topic.name}
+            </a>
+          {/each}
+        </div>
+      {/if}
 
       {#if screenshot.title}
         <p class="leading-snug font-medium">{screenshot.title}</p>
@@ -60,19 +60,16 @@
       {/if}
 
       {#if screenshot.keyPoints.length > 0}
-        <ul class="flex flex-col gap-1.5 text-sm text-light-700" aria-label={$t('key_points')}>
+        <ul class="list-disc space-y-1.5 ps-4 text-sm text-light-700" aria-label={$t('key_points')}>
           {#each screenshot.keyPoints as point, index (index)}
-            <li class="flex gap-2">
-              <span class="mt-2 size-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true"></span>
-              <span>{point}</span>
-            </li>
+            <li>{point}</li>
           {/each}
         </ul>
       {/if}
 
       <ScreenshotLinks links={screenshot.links} />
 
-      <div class="-mx-1 flex flex-wrap items-center gap-1 border-t border-light-200 pt-2">
+      <div class="-mx-1 flex flex-wrap items-center gap-1">
         {#each [actions.StudyLater, actions.Done, actions.MoveToInbox, actions.Archive].filter( (action) => isVisible(action) ) as action (action.title)}
           <ActionButton {action} type="button" size="tiny" />
         {/each}

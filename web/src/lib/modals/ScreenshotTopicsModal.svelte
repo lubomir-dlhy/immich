@@ -8,7 +8,7 @@
   import { sortTopicsAsTree } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotResponseDto } from '@immich/sdk';
   import { Button, Checkbox, FormModal, Input, Label, Text } from '@immich/ui';
-  import { mdiPlus, mdiShapeOutline } from '@mdi/js';
+  import { mdiPlus } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -58,7 +58,6 @@
 
 <FormModal
   title={$t('change_screenshot_topics')}
-  icon={mdiShapeOutline}
   size="small"
   submitText={$t('save')}
   onClose={() => onClose()}
@@ -84,7 +83,7 @@
     {/each}
   </div>
 
-  <div class="mt-4 flex items-center gap-2 border-t border-light-200 pt-4">
+  <div class="mt-4 flex items-center gap-2">
     <Input
       bind:value={newTopicName}
       size="small"
@@ -106,7 +105,7 @@
       disabled={!newTopicName.trim() || creating}
       onclick={() => void createTopic()}
     >
-      {$t('create')}
+      {$t('create_screenshot_topic')}
     </Button>
   </div>
 </FormModal>

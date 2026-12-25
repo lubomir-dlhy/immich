@@ -96,8 +96,9 @@ export const Route = {
     `/people/${id}` + asQueryString(params),
 
   // pets
-  pets: () => '/pets',
-  petClusters: () => '/pets/clusters',
+  pets: (params?: { hidden?: boolean }) => '/pets' + asQueryString(params),
+  petClusters: (params?: { q?: string; species?: string; hidden?: boolean; pet?: string }) =>
+    '/pets/clusters' + asQueryString(params),
   viewPet: ({ id }: { id: string }, params?: { previousRoute?: string }) => `/pets/${id}` + asQueryString(params),
 
   // photos
@@ -113,7 +114,8 @@ export const Route = {
   // screenshots
   screenshots: (params?: { state?: ScreenshotState; topic?: string; q?: string }) =>
     '/screenshots' + asQueryString(params),
-  screenshotGraph: (params?: { topic?: string }) => '/screenshots/graph' + asQueryString(params),
+  screenshotGraph: (params?: { topic?: string; q?: string; states?: string }) =>
+    '/screenshots/graph' + asQueryString(params),
 
   // search
   search: (dto?: MetadataSearchDto | SmartSearchDto) => {

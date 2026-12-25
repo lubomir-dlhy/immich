@@ -13,20 +13,14 @@
     matchesScreenshotQuery,
     noTopicId,
   } from '#lib/utils/screenshot-graph.ts';
+  import { formatScreenshotStates, parseScreenshotStates } from '#lib/utils/screenshot-utils.ts';
   import { ScreenshotState } from '@immich/sdk';
-  import { Button, Icon, IconButton, Input } from '@immich/ui';
-  import {
-    mdiCellphoneScreenshot,
-    mdiFitToScreenOutline,
-    mdiFormatListBulleted,
-    mdiMagnify,
-    mdiMinus,
-    mdiPlus,
-  } from '@mdi/js';
+  import { Button, IconButton, Input } from '@immich/ui';
+  import { mdiFitToScreenOutline, mdiFormatListBulleted, mdiMagnify, mdiMinus, mdiPlus } from '@mdi/js';
   import { debounce, uniqBy } from 'lodash-es';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { goto } from '$app/navigation';
+  import { goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
   import ScreenshotGraphCanvas from './ScreenshotGraphCanvas.svelte';
@@ -45,10 +39,8 @@
     createPreloadedQuery(() => getScreenshotCollectionQuery(state)),
   );
 
-  let states = $state.raw<ReadonlySet<ScreenshotState>>(
-    new Set([ScreenshotState.Inbox, ScreenshotState.Later, ScreenshotState.Done]),
-  );
-  let searchText = $state('');
+  let states = $state.raw<ReadonlySet<ScreenshotState>>(parseScreenshotStates(page.url.searchParams.get('states')));
+  let searchText = $state(page.url.searchParams.get('q') ?? '');
   let selectedId = $state(page.url.searchParams.get('topic') ?? undefined);
   let contextTopicId = $state<string>();
   let peekedId = $state<string>();
@@ -102,15 +94,23 @@
     if (!topic) {
       return [];
     }
-    const { Rename, ChangeIcon, AddSubtopic, Move, SortIntoSubtopics, Merge, Delete } = getScreenshotTopicActions(
+    const { Edit, AddSubtopic, SortIntoSubtopics, Merge, Delete } = getScreenshotTopicActions(
       $t,
       topic,
       overview.topics,
     );
-    return [Rename, ChangeIcon, AddSubtopic, Move, SortIntoSubtopics, Merge, Delete].filter(
-      (action) => action.$if?.() ?? true,
-    );
+    return [Edit, AddSubtopic, SortIntoSubtopics, Merge, Delete].filter((action) => action.$if?.() ?? true);
   });
+
+  const updateUrl = () =>
+    void replaceState(
+      Route.screenshotGraph({
+        topic: selectedTopic?.id,
+        q: searchText.trim() || undefined,
+        states: formatScreenshotStates(states),
+      }),
+      page.state,
+    );
 
   const select = (id?: string) => {
     const isTopic = groupNodes.some((topic) => topic.id === id);
@@ -121,6 +121,7 @@
     }
     selectedId = id;
     peekedId = undefined;
+    updateUrl();
     if (panel) {
       panel.scrollTop = 0;
     }
@@ -197,6 +198,7 @@
 
   const toggleState = (state: ScreenshotState) => {
     states = new Set(states.has(state) ? [...states].filter((value) => value !== state) : [...states, state]);
+    updateUrl();
   };
 
   const onKeydown = (event: KeyboardEvent) => {
@@ -234,7 +236,13 @@
 
   onMount(() => {
     if (selectedId) {
-      selectAndFocus(topicNodes.some(({ id }) => id === selectedId) ? selectedId : undefined);
+      selectedId = topicNodes.some(({ id }) => id === selectedId) ? selectedId : undefined;
+      contextTopicId = selectedId;
+      if (selectedId) {
+        canvas?.focusGroup(selectedId);
+      }
+    } else if (isSearching) {
+      focusMatches();
     }
   });
 </script>
@@ -248,8 +256,7 @@
 >
   {#if !overview.enabled || overview.counts.total === 0}
     <div class="flex flex-col items-center px-6 py-16 text-center">
-      <Icon icon={mdiCellphoneScreenshot} size="40" class="text-primary" aria-hidden />
-      <h2 class="mt-5 text-xl font-medium text-dark">
+      <h2 class="text-xl font-medium text-dark">
         {overview.enabled ? $t('screenshots_empty') : $t('screenshot_analysis_disabled')}
       </h2>
     </div>
@@ -282,7 +289,10 @@
               class="pointer-events-auto"
               size="small"
               shape="round"
-              onclick={() => (states = new Set(Object.values(ScreenshotState)))}
+              onclick={() => {
+                states = new Set(Object.values(ScreenshotState));
+                updateUrl();
+              }}
             >
               {$t('screenshot_graph_show_all_states')}
             </Button>
@@ -307,7 +317,7 @@
           <ScreenshotGraphStates value={states} counts={overview.counts} onToggle={toggleState} />
         </div>
 
-        <div class="absolute inset-e-3 bottom-3 flex flex-col rounded-full border border-light-200 bg-light shadow-xs">
+        <div class="absolute inset-e-3 bottom-3 flex flex-col rounded-full border border-light-200 bg-light">
           <IconButton
             icon={mdiPlus}
             shape="round"
@@ -337,7 +347,7 @@
 
       <aside
         bind:this={panel}
-        class="h-2/5 shrink-0 immich-scrollbar overflow-y-auto rounded-2xl border border-light-200 bg-light lg:h-full lg:w-88"
+        class="h-2/5 shrink-0 immich-scrollbar overflow-y-auto lg:h-full lg:w-88"
         aria-label={$t('details')}
       >
         <ScreenshotGraphPanel
