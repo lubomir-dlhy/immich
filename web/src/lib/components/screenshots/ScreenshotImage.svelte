@@ -9,18 +9,10 @@
     thumbhash?: string | null;
     size?: AssetMediaSize;
     fit?: 'cover' | 'contain';
-    alt?: string;
     class?: ClassValue;
   };
 
-  const {
-    assetId,
-    thumbhash,
-    size = AssetMediaSize.Thumbnail,
-    fit = 'cover',
-    alt = '',
-    class: className,
-  }: Props = $props();
+  const { assetId, thumbhash, size = AssetMediaSize.Thumbnail, fit = 'cover', class: className }: Props = $props();
 
   let loaded = $state(false);
 
@@ -46,7 +38,7 @@
   {/if}
   <img
     {src}
-    {alt}
+    alt=""
     loading="lazy"
     draggable="false"
     class={[
