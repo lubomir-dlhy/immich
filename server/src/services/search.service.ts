@@ -382,11 +382,7 @@ export class SearchService extends BaseService {
     return [auth.user.id, ...partnerIds];
   }
 
-  /**
-  Fork: opt the viewer's own user id into shared-album inclusion so search
-  results also span photos others shared with them via albums. Gated by the
-  `sharedAlbumSearch` fork flag (default on).
-  */
+  // Fork addition, see forkFeatures.sharedAlbumSearch
   private sharedAlbumOption(auth: AuthDto): { sharedAlbumWithUserId?: string } {
     return forkFeatures.sharedAlbumSearch ? { sharedAlbumWithUserId: auth.user.id } : {};
   }
