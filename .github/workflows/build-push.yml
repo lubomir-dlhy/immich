@@ -47,8 +47,7 @@ jobs:
           IMAGE: ${{ env.IMAGE }}
         run: |
           if [ "$EVENT_NAME" = "release" ]; then
-            REF="$REF_NAME"
-            [ "$REF" = "latest" ] && TAG_LIST="$REF" || TAG_LIST="$REF"
+            TAG_LIST="$REF_NAME"
           else
             TAG_LIST="$INPUT_TAG"
           fi
