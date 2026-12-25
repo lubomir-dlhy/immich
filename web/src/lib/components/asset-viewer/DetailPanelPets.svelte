@@ -23,6 +23,7 @@
     unassignAssetPet,
     type AssetPetResponseDto,
     type AssetResponseDto,
+    type PetTrackAssignmentDto,
   } from '@immich/sdk';
   import { Button, IconButton, LoadingSpinner, Text, modalManager, toastManager } from '@immich/ui';
   import {
@@ -147,11 +148,8 @@
 
   const restoreSelectedVideoSighting = () => {
     const summary = videoPetSummaries.find(({ id }) => id === selectedVideoSummaryId);
-    const sighting = summary
-      ? getActiveSightings().find((candidate) => summary.trackIds.has(candidate.trackId))
-      : undefined;
-    if (summary && sighting) {
-      assetViewerManager.setHighlightedFaces([{ ...sighting, name: summary.name }]);
+    if (summary) {
+      highlightVideoSummary(summary);
     } else {
       assetViewerManager.clearHighlightedFaces();
     }
@@ -220,6 +218,26 @@
     }
   };
 
+  const showTrackRemovedToast = (selectors: PetTrackAssignmentDto['selectors']) => {
+    toastManager.primary({
+      description: $t('pet_track_removed'),
+      button: {
+        label: $t('undo'),
+        onclick: async () => {
+          try {
+            await assignTracks({
+              petTrackAssignmentDto: { selectors, target: { type: PetTrackTargetRestore.Restore } },
+            });
+            petManager.invalidate();
+            await petManager.getAssetPets(asset.id);
+          } catch (error) {
+            handleError(error, $t('pet_assignment_failed'));
+          }
+        },
+      },
+    });
+  };
+
   const removeVideoTrack = async (summary: (typeof videoPetSummaries)[number]) => {
     const sighting = getSummarySighting(summary);
     const selectors = [{ assetId: asset.id, trackId: sighting.trackId }];
@@ -227,53 +245,14 @@
       await assignTracks({ petTrackAssignmentDto: { selectors, target: { type: PetTrackTargetRejected.Rejected } } });
       petManager.invalidate();
       await petManager.getAssetPets(asset.id);
-      toastManager.primary({
-        description: $t('pet_track_removed'),
-        button: {
-          label: $t('undo'),
-          onclick: async () => {
-            try {
-              await assignTracks({
-                petTrackAssignmentDto: { selectors, target: { type: PetTrackTargetRestore.Restore } },
-              });
-              petManager.invalidate();
-              await petManager.getAssetPets(asset.id);
-            } catch (error) {
-              handleError(error, $t('pet_assignment_failed'));
-            }
-          },
-        },
-      });
+      showTrackRemovedToast(selectors);
       await focusNextUnrecognizedPet();
     } catch (error) {
       handleError(error, $t('pet_assignment_failed'));
     }
   };
 
-  const mergeVideoPet = async (summary: (typeof videoPetSummaries)[number]) => {
-    const source = summary.representative.pet;
-    if (!source) {
-      return;
-    }
-
-    try {
-      const pets = await getPets();
-      const merged = await modalManager.show(PetMergeModal, {
-        source,
-        candidates: pets.filter((pet) => pet.id !== source.id && pet.species === source.species && !pet.isHidden),
-      });
-      if (merged) {
-        petManager.invalidate();
-        await petManager.getAssetPets(asset.id);
-        eventManager.emit('PetAssignmentsUpdate', { assetIds: [asset.id] });
-      }
-    } catch (error) {
-      handleError(error, $t('failed_to_update_pet'));
-    }
-  };
-
-  const mergePhotoPet = async (sighting: AssetPetResponseDto) => {
-    const source = sighting.pet;
+  const mergeSightingPet = async ({ pet: source }: AssetPetResponseDto) => {
     if (!source) {
       return;
     }
@@ -303,15 +282,8 @@
     }
 
     const selectedSummary = videoPetSummaries.find(({ id }) => id === selectedVideoSummaryId);
-    const activeSelectedSighting = selectedSummary
-      ? getActiveSightings().find((sighting) => selectedSummary.trackIds.has(sighting.trackId))
-      : undefined;
     if (selectedSummary) {
-      if (activeSelectedSighting) {
-        assetViewerManager.setHighlightedFaces([{ ...activeSelectedSighting, name: selectedSummary.name }]);
-      } else {
-        assetViewerManager.clearHighlightedFaces();
-      }
+      highlightVideoSummary(selectedSummary);
     }
   };
 
@@ -347,23 +319,7 @@
       if (isOwner) {
         const selectors = [{ assetId: asset.id, trackId: sighting.trackId }];
         await assignTracks({ petTrackAssignmentDto: { selectors, target: { type: PetTrackTargetRejected.Rejected } } });
-        toastManager.primary({
-          description: $t('pet_track_removed'),
-          button: {
-            label: $t('undo'),
-            onclick: async () => {
-              try {
-                await assignTracks({
-                  petTrackAssignmentDto: { selectors, target: { type: PetTrackTargetRestore.Restore } },
-                });
-                petManager.invalidate();
-                await petManager.getAssetPets(asset.id);
-              } catch (error) {
-                handleError(error, $t('pet_assignment_failed'));
-              }
-            },
-          },
-        });
+        showTrackRemovedToast(selectors);
       } else {
         await unassignAssetPet({ id: sighting.id });
       }
@@ -473,7 +429,7 @@
                       <MenuOption
                         icon={mdiCallMerge}
                         text={$t('merge_pets')}
-                        onClick={() => void mergeVideoPet(summary)}
+                        onClick={() => void mergeSightingPet(summary.representative)}
                       />
                     {/if}
                     {#if isOwner}
@@ -604,7 +560,7 @@
                   <MenuOption
                     icon={mdiCallMerge}
                     text={$t('merge_pets')}
-                    onClick={() => void mergePhotoPet(sighting)}
+                    onClick={() => void mergeSightingPet(sighting)}
                   />
                 {/if}
                 {#if isOwner || sighting.pet}

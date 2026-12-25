@@ -134,12 +134,12 @@ export const patchScreenshotData = <T>(data: T, assetId: string, patch: Partial<
   return data;
 };
 
-export const moveScreenshotInOverview = <T>(
+const moveScreenshotInOverview = <T extends ScreenshotOverviewResponseDto>(
   data: T,
   screenshot: Pick<ScreenshotResponseDto, 'state' | 'topics'>,
   state: ScreenshotState,
 ): T => {
-  if (!data || typeof data !== 'object' || !isOverview(data) || screenshot.state === state) {
+  if (screenshot.state === state) {
     return data;
   }
 

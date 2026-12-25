@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Updateable, sql } from 'kysely';
+import { ExpressionBuilder, Insertable, Kysely, Updateable, sql } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { AssetFileType, AssetVisibility, VectorIndex } from 'src/enum.js';
@@ -15,6 +15,32 @@ export interface GetSharedPetSightingsOptions {
   albumId?: string;
   ownerId?: string;
 }
+
+const petAssignments = sql`assignments AS (
+        SELECT asset_pet."petId", asset_pet."assetId", pet_search.embedding
+        FROM asset_pet
+        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet.id
+        WHERE asset_pet."petId" IS NOT NULL
+          AND asset_pet."isRejected" = false
+        UNION ALL
+        SELECT asset_pet_identity."petId", asset_pet."assetId", pet_search.embedding
+        FROM asset_pet_identity
+        INNER JOIN asset_pet ON asset_pet.id = asset_pet_identity."petAssetId"
+        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet_identity."petAssetId"
+        WHERE asset_pet."isRejected" = false
+      )`;
+
+const belongsToPet = (petId: string) => (eb: ExpressionBuilder<DB, 'asset_pet'>) =>
+  eb.or([
+    eb('asset_pet.petId', '=', petId),
+    eb.exists(
+      eb
+        .selectFrom('asset_pet_identity')
+        .select('asset_pet_identity.petAssetId')
+        .whereRef('asset_pet_identity.petAssetId', '=', 'asset_pet.id')
+        .where('asset_pet_identity.petId', '=', petId),
+    ),
+  ]);
 
 @Injectable()
 export class PetRepository {
@@ -258,19 +284,7 @@ export class PetRepository {
     limit: number,
   ): Promise<Array<{ petId: string; distance: number }>> {
     const { rows } = await sql<{ petId: string; distance: number }>`
-      WITH assignments AS (
-        SELECT asset_pet."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet.id
-        WHERE asset_pet."petId" IS NOT NULL
-          AND asset_pet."isRejected" = false
-        UNION ALL
-        SELECT asset_pet_identity."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet_identity
-        INNER JOIN asset_pet ON asset_pet.id = asset_pet_identity."petAssetId"
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet_identity."petAssetId"
-        WHERE asset_pet."isRejected" = false
-      ),
+      WITH ${petAssignments},
       asset_embeddings AS (
         -- Videos can contain many samples of the same appearance. Average per
         -- media first so a long video cannot dominate the identity score.
@@ -309,19 +323,7 @@ export class PetRepository {
 
   async getClusterCentroids(ownerId: string): Promise<Array<{ petId: string; embedding: string }>> {
     const { rows } = await sql<{ petId: string; embedding: string }>`
-      WITH assignments AS (
-        SELECT asset_pet."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet.id
-        WHERE asset_pet."petId" IS NOT NULL
-          AND asset_pet."isRejected" = false
-        UNION ALL
-        SELECT asset_pet_identity."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet_identity
-        INNER JOIN asset_pet ON asset_pet.id = asset_pet_identity."petAssetId"
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet_identity."petAssetId"
-        WHERE asset_pet."isRejected" = false
-      ),
+      WITH ${petAssignments},
       asset_embeddings AS (
         SELECT "petId", "assetId", avg(embedding) AS embedding
         FROM assignments
@@ -353,22 +355,7 @@ export class PetRepository {
     const { id, ...update } = data;
     return this.db.transaction().execute(async (trx) => {
       if (update.species) {
-        await trx
-          .updateTable('asset_pet')
-          .set({ species: update.species })
-          .where((eb) =>
-            eb.or([
-              eb('asset_pet.petId', '=', id),
-              eb.exists(
-                eb
-                  .selectFrom('asset_pet_identity')
-                  .select('asset_pet_identity.petAssetId')
-                  .whereRef('asset_pet_identity.petAssetId', '=', 'asset_pet.id')
-                  .where('asset_pet_identity.petId', '=', id),
-              ),
-            ]),
-          )
-          .execute();
+        await trx.updateTable('asset_pet').set({ species: update.species }).where(belongsToPet(id)).execute();
       }
 
       return trx.updateTable('pet').set(update).where('id', '=', id).returningAll().executeTakeFirstOrThrow();
@@ -421,18 +408,7 @@ export class PetRepository {
       .select('asset_pet.id')
       .where('asset_pet.assetId', 'in', assetIds)
       .where('asset_pet.isRejected', '=', false)
-      .where((eb) =>
-        eb.or([
-          eb('asset_pet.petId', '=', petId),
-          eb.exists(
-            eb
-              .selectFrom('asset_pet_identity')
-              .select('asset_pet_identity.petAssetId')
-              .whereRef('asset_pet_identity.petAssetId', '=', 'asset_pet.id')
-              .where('asset_pet_identity.petId', '=', petId),
-          ),
-        ]),
-      )
+      .where(belongsToPet(petId))
       .limit(1)
       .executeTakeFirst();
     return !!row;
@@ -788,18 +764,7 @@ export class PetRepository {
       .select('asset_pet.id')
       .where('pet.id', '=', petId)
       .where('asset_pet.isRejected', '=', false)
-      .where((eb) =>
-        eb.or([
-          eb('asset_pet.petId', '=', petId),
-          eb.exists(
-            eb
-              .selectFrom('asset_pet_identity')
-              .select('asset_pet_identity.petAssetId')
-              .whereRef('asset_pet_identity.petAssetId', '=', 'asset_pet.id')
-              .where('asset_pet_identity.petId', '=', petId),
-          ),
-        ]),
-      )
+      .where(belongsToPet(petId))
       .executeTakeFirst();
 
     // A stable representative is especially important after the pet is

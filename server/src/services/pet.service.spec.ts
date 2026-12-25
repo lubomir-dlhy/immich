@@ -40,6 +40,32 @@ const sighting = {
   },
 };
 
+const imageAsset = (pets: object[] = []) =>
+  ({
+    id: sighting.assetId,
+    ownerId: sighting.asset.ownerId,
+    visibility: AssetVisibility.Timeline,
+    fileCreatedAt: new Date(),
+    type: AssetType.Image,
+    originalPath: '/photos/dog.jpg',
+    duration: null,
+    files: [{ path: '/preview/dog.jpg' }],
+    pets,
+  }) as never;
+
+const videoAsset = (duration: number) =>
+  ({
+    id: sighting.assetId,
+    ownerId: sighting.asset.ownerId,
+    visibility: AssetVisibility.Timeline,
+    fileCreatedAt: new Date(),
+    type: AssetType.Video,
+    originalPath: '/videos/dogs.mp4',
+    duration,
+    files: [{ path: '/preview/dogs.jpg' }],
+    pets: [],
+  }) as never;
+
 describe(PetService.name, () => {
   let sut: PetService;
   let mocks: ServiceMocks;
@@ -458,17 +484,7 @@ describe(PetService.name, () => {
       species: 'dog',
     };
 
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Video,
-      originalPath: '/videos/dogs.mp4',
-      duration: 2600,
-      files: [{ path: '/preview/dogs.jpg' }],
-      pets: [],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(videoAsset(2600));
     mocks.media.extractVideoFrame
       .mockResolvedValueOnce(firstFrame)
       .mockResolvedValueOnce(middleFrame)
@@ -524,17 +540,7 @@ describe(PetService.name, () => {
 
   it('does not request a video frame too close to the reported duration', async () => {
     const assetId = sighting.assetId;
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Video,
-      originalPath: '/videos/dogs.mp4',
-      duration: 5243,
-      files: [{ path: '/preview/dogs.jpg' }],
-      pets: [],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(videoAsset(5243));
     mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('frame'));
     mocks.machineLearning.detectPets.mockResolvedValue({ imageWidth: 1000, imageHeight: 800, pets: [] });
 
@@ -547,17 +553,7 @@ describe(PetService.name, () => {
 
   it('spreads frames over long videos', async () => {
     const assetId = sighting.assetId;
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Video,
-      originalPath: '/videos/dogs.mp4',
-      duration: 300_000,
-      files: [{ path: '/preview/dogs.jpg' }],
-      pets: [],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(videoAsset(300_000));
     mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('frame'));
     mocks.machineLearning.detectPets.mockResolvedValue({ imageWidth: 1000, imageHeight: 800, pets: [] });
 
@@ -569,17 +565,7 @@ describe(PetService.name, () => {
 
   it('keeps detections from earlier frames when a later video frame cannot be extracted', async () => {
     const assetId = sighting.assetId;
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Video,
-      originalPath: '/videos/dogs.mp4',
-      duration: 12_000,
-      files: [{ path: '/preview/dogs.jpg' }],
-      pets: [],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(videoAsset(12_000));
     mocks.media.extractVideoFrame
       .mockResolvedValueOnce(Buffer.from('first'))
       .mockResolvedValueOnce(Buffer.from('middle'))
@@ -604,17 +590,7 @@ describe(PetService.name, () => {
       boundingBoxX2: 200,
       boundingBoxY2: 300,
     };
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Image,
-      originalPath: '/photos/dog.jpg',
-      duration: null,
-      files: [{ path: '/preview/dog.jpg' }],
-      pets: [rejected],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(imageAsset([rejected]));
     mocks.machineLearning.detectPets.mockResolvedValue({
       imageWidth: 1000,
       imageHeight: 800,
@@ -644,16 +620,8 @@ describe(PetService.name, () => {
       score: 0.95,
       species: 'dog',
     };
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Image,
-      originalPath: '/photos/dog.jpg',
-      duration: null,
-      files: [{ path: '/preview/dog.jpg' }],
-      pets: [
+    mocks.pet.getAssetForDetection.mockResolvedValue(
+      imageAsset([
         {
           ...sighting,
           isRejected: true,
@@ -664,8 +632,8 @@ describe(PetService.name, () => {
           boundingBoxX2: 200,
           boundingBoxY2: 300,
         },
-      ],
-    } as never);
+      ]),
+    );
     mocks.machineLearning.detectPets.mockResolvedValue({
       imageWidth: 1000,
       imageHeight: 800,
@@ -693,17 +661,7 @@ describe(PetService.name, () => {
       score: 0.356776893,
       species: 'dog',
     };
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Image,
-      originalPath: '/photos/dog.jpg',
-      duration: null,
-      files: [{ path: '/preview/dog.jpg' }],
-      pets: [],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(imageAsset());
     mocks.machineLearning.detectPets
       .mockResolvedValueOnce({ imageWidth: 1440, imageHeight: 1920, pets: [] })
       .mockResolvedValueOnce({ imageWidth: 1440, imageHeight: 1920, pets: [detectedPet] });
@@ -733,17 +691,7 @@ describe(PetService.name, () => {
     const kept = { ...sighting, petId: 'pet-1', trackId: 'existing-track', species: 'dog' };
     const gone = { ...sighting, id: '10000000-0000-4000-8000-000000000099', boundingBoxX1: 600, boundingBoxX2: 900 };
     const newSightingId = '10000000-0000-4000-8000-000000000031';
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Image,
-      originalPath: '/photos/dog.jpg',
-      duration: null,
-      files: [{ path: '/preview/dog.jpg' }],
-      pets: [kept, gone],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(imageAsset([kept, gone]));
     mocks.machineLearning.detectPets.mockResolvedValue({
       imageWidth: 1000,
       imageHeight: 800,
@@ -817,17 +765,7 @@ describe(PetService.name, () => {
 
   it('does not use the fallback score during automatic pet detection', async () => {
     const assetId = sighting.assetId;
-    mocks.pet.getAssetForDetection.mockResolvedValue({
-      id: assetId,
-      ownerId: sighting.asset.ownerId,
-      visibility: AssetVisibility.Timeline,
-      fileCreatedAt: new Date(),
-      type: AssetType.Image,
-      originalPath: '/photos/dog.jpg',
-      duration: null,
-      files: [{ path: '/preview/dog.jpg' }],
-      pets: [],
-    } as never);
+    mocks.pet.getAssetForDetection.mockResolvedValue(imageAsset());
     mocks.machineLearning.detectPets.mockResolvedValue({ imageWidth: 1440, imageHeight: 1920, pets: [] });
 
     await expect(sut.handleDetectPets({ id: assetId })).resolves.toBe(JobStatus.Success);

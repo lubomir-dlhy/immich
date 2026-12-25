@@ -309,19 +309,15 @@ figcaption{{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:elli
 
 
 class Embedder:
-    name: str
-
     def encode(self, paths: Sequence[Path], batch_size: int) -> np.ndarray:
         raise NotImplementedError
 
 
 class HuggingFaceEmbedder(Embedder):
-    def __init__(self, name: str, repo: str, family: str, base_repo: str, device: str) -> None:
+    def __init__(self, repo: str, family: str, base_repo: str, device: str) -> None:
         import torch
         from transformers import AutoImageProcessor, AutoModel, AutoProcessor
 
-        self.name = name
-        self.family = family
         self.torch = torch
         self.device = device
         if family == "dinov2":
@@ -370,12 +366,11 @@ class HuggingFaceEmbedder(Embedder):
 
 
 class TimmEmbedder(Embedder):
-    def __init__(self, name: str, repo: str, device: str) -> None:
+    def __init__(self, repo: str, device: str) -> None:
         import timm
         import torch
         from timm.data import create_transform, resolve_model_data_config
 
-        self.name = name
         self.torch = torch
         self.device = device
         self.model = timm.create_model(repo, pretrained=True, num_classes=0).to(device).eval()
@@ -398,7 +393,6 @@ class CurrentOnnxEmbedder(Embedder):
     def __init__(self, model_path: Path, device: str) -> None:
         import onnxruntime as ort
 
-        self.name = "current"
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device.startswith("cuda") else ["CPUExecutionProvider"]
         self.session = ort.InferenceSession(str(model_path), providers=providers)
         self.input_name = self.session.get_inputs()[0].name
@@ -419,7 +413,6 @@ class CurrentOnnxEmbedder(Embedder):
 
 class PrecomputedEmbedder(Embedder):
     def __init__(self, path: Path) -> None:
-        self.name = "current"
         self.embeddings = np.load(path).astype(np.float32)
 
     def encode(self, paths: Sequence[Path], batch_size: int) -> np.ndarray:
@@ -436,12 +429,12 @@ def build_embedder(name: str, args: argparse.Namespace) -> Embedder:
             raise ValueError("--current-onnx or --current-embeddings is required for the current model")
         return CurrentOnnxEmbedder(Path(args.current_onnx), args.device)
     if name in TIMM_MODEL_SPECS:
-        return TimmEmbedder(name, TIMM_MODEL_SPECS[name], args.device)
+        return TimmEmbedder(TIMM_MODEL_SPECS[name], args.device)
     if name not in MODEL_SPECS:
         choices = ",".join(["current", *MODEL_SPECS, *TIMM_MODEL_SPECS])
         raise ValueError(f"Unknown model {name!r}. Choose from {choices}")
     repo, family, base_repo = MODEL_SPECS[name]
-    return HuggingFaceEmbedder(name, repo, family, base_repo, args.device)
+    return HuggingFaceEmbedder(repo, family, base_repo, args.device)
 
 
 def cosine_distances(left: np.ndarray, right: np.ndarray) -> np.ndarray:
@@ -857,15 +850,12 @@ class ZeroShotSpeciesClassifier:
         direct_repo, wrapped_name = ZERO_SHOT_MODEL_SPECS[name]
         if wrapped_name:
             repo, family, base_repo = MODEL_SPECS[wrapped_name]
-            if family not in {"clip", "siglip"}:
-                raise ValueError(f"{wrapped_name} has no text encoder")
-            embedder = HuggingFaceEmbedder(wrapped_name, repo, family, base_repo, device)
+            embedder = HuggingFaceEmbedder(repo, family, base_repo, device)
             self.model = embedder.model
             self.processor = embedder.processor
         else:
             self.model = AutoModel.from_pretrained(direct_repo, trust_remote_code=False).to(device).eval()
             self.processor = AutoProcessor.from_pretrained(direct_repo, use_fast=True)
-        self.name = name
         self.device = device
         self.torch = torch
         prompts = [

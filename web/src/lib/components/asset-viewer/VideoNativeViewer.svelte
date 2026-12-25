@@ -245,11 +245,6 @@
   onMount(() => {
     showVideo = true;
     return assetViewerManager.on({
-      VideoSeek: (seconds) => {
-        if (videoPlayer) {
-          videoPlayer.currentTime = Math.min(seconds, videoPlayer.duration || seconds);
-        }
-      },
       VideoFocus: (seconds) => {
         if (!videoPlayer) {
           return;
