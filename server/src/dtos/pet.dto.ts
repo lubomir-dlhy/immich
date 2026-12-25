@@ -38,8 +38,6 @@ export const PetClusterPointSchema = PetResponseSchema.extend({
   neighbors: z.array(PetClusterNeighborSchema),
 }).meta({ id: 'PetClusterPointDto' });
 
-export class PetClusterPointDto extends createZodDto(PetClusterPointSchema) {}
-
 export const PetClusterResponseSchema = z
   .object({
     points: z.array(PetClusterPointSchema),

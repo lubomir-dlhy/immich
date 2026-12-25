@@ -35,7 +35,6 @@ export type Events = {
   Copy: [];
   FaceEditModeChange: [boolean];
   VideoTimeChange: [number];
-  VideoSeek: [number];
   VideoFocus: [number];
   AssetLeave: [{ asset: AssetResponseDto; reason: 'trash' | 'delete' | 'archive' | 'lock' | 'unlock' }];
   AssetReturn: [AssetResponseDto];
@@ -291,10 +290,6 @@ class AssetViewerManager extends BaseEventManager<Events> {
 
   setVideoTime(seconds: number) {
     this.emit('VideoTimeChange', Math.max(0, seconds * 1000));
-  }
-
-  seekVideo(seconds: number) {
-    this.emit('VideoSeek', Math.max(0, seconds));
   }
 
   focusVideo(seconds: number) {

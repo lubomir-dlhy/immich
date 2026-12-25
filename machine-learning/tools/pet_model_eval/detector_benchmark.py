@@ -23,10 +23,7 @@ from typing import Any, Iterable
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from pet_eval import ImmichClient, deterministic_sample
-
-
-SPECIES = {1: "cat", 2: "dog"}
+from pet_eval import OXFORD_SPECIES, ImmichClient, deterministic_sample
 
 
 def bbox_iou(left: list[float], right: list[float]) -> float:
@@ -47,8 +44,6 @@ def mask_iou(left: np.ndarray, right: np.ndarray) -> float:
 
 def mask_bbox(mask: np.ndarray) -> list[float]:
     ys, xs = np.nonzero(mask)
-    if not len(xs):
-        raise ValueError("Empty Oxford foreground mask")
     return [float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1)]
 
 
@@ -65,7 +60,7 @@ def build_oxford(args: argparse.Namespace) -> None:
         if not line or line.startswith("#"):
             continue
         image_id, _breed, species_id, _index = line.split()
-        grouped[SPECIES[int(species_id)]].append(image_id)
+        grouped[OXFORD_SPECIES[int(species_id)]].append(image_id)
     records: list[dict[str, Any]] = []
     for species, image_ids in grouped.items():
         chosen = sorted(image_ids)

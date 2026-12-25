@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import AsyncLock from 'async-lock';
 import { Insertable } from 'kysely';
-import { JOBS_ASSET_PAGINATION_SIZE } from 'src/constants.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import type { MachineLearningConfig } from 'src/dtos/config.dto.js';
@@ -29,11 +28,12 @@ import {
   VectorIndex,
 } from 'src/enum.js';
 import { type ArgOf } from 'src/repositories/event.repository.js';
+import { PetRepository } from 'src/repositories/pet.repository.js';
 import { AssetPetTable } from 'src/schema/tables/asset-pet.table.js';
 import { PetSearchTable } from 'src/schema/tables/pet-search.table.js';
 import { BaseService } from 'src/services/base.service.js';
-import { JobItem, type JobOf } from 'src/types.js';
-import { isPetRecognitionEnabled } from 'src/utils/misc.js';
+import { type JobOf } from 'src/types.js';
+import { batched, isPetRecognitionEnabled } from 'src/utils/misc.js';
 
 const PET_VIDEO_FRAME_INTERVAL_MS = 1000;
 const PET_VIDEO_MAX_FRAMES = 120;
@@ -55,6 +55,24 @@ type PetVideoTrack = {
   samples: number;
   lastTimestampMs: number;
 };
+
+const mapPet = ({
+  assetCount,
+  feature,
+  ...pet
+}: Awaited<ReturnType<PetRepository['getAllPets']>>[number]): PetResponseDto => ({
+  ...pet,
+  assetCount: assetCount ?? 0,
+  featureAssetId: feature?.assetId,
+  featureIsVideo: feature?.type === AssetType.Video,
+  featureFrameTimestampMs: feature?.frameTimestampMs,
+  imageWidth: feature?.imageWidth,
+  imageHeight: feature?.imageHeight,
+  boundingBoxX1: feature?.boundingBoxX1,
+  boundingBoxY1: feature?.boundingBoxY1,
+  boundingBoxX2: feature?.boundingBoxX2,
+  boundingBoxY2: feature?.boundingBoxY2,
+});
 
 const parseEmbedding = (embedding: string): number[] => {
   try {
@@ -184,19 +202,7 @@ export class PetService extends BaseService {
 
   async getAll(auth: AuthDto): Promise<PetResponseDto[]> {
     const pets = await this.petRepository.getAllPets(auth.user.id);
-    return pets.map(({ assetCount, feature, ...pet }) => ({
-      ...pet,
-      assetCount: assetCount ?? 0,
-      featureAssetId: feature?.assetId,
-      featureIsVideo: feature?.type === AssetType.Video,
-      featureFrameTimestampMs: feature?.frameTimestampMs,
-      imageWidth: feature?.imageWidth,
-      imageHeight: feature?.imageHeight,
-      boundingBoxX1: feature?.boundingBoxX1,
-      boundingBoxY1: feature?.boundingBoxY1,
-      boundingBoxX2: feature?.boundingBoxX2,
-      boundingBoxY2: feature?.boundingBoxY2,
-    }));
+    return pets.map((pet) => mapPet(pet));
   }
 
   async getClusters(auth: AuthDto): Promise<PetClusterResponseDto> {
@@ -220,7 +226,7 @@ export class PetService extends BaseService {
     return {
       recognitionThreshold: machineLearning.petRecognition.maxDistance,
       points: entries.map(({ pet }, index) => {
-        const rankedNeighbors = entries
+        const neighbors = entries
           .map((candidate, candidateIndex) => ({
             petId: candidate.pet.id,
             species: candidate.pet.species,
@@ -228,12 +234,7 @@ export class PetService extends BaseService {
             distance: distances[index][candidateIndex],
           }))
           .filter((candidate) => candidate.petId !== pet.id && candidate.species === pet.species)
-          .sort((left, right) => left.distance - right.distance);
-        const neighbors = [
-          ...rankedNeighbors.filter(({ isHidden }) => !isHidden),
-          ...rankedNeighbors.filter(({ isHidden }) => isHidden),
-        ]
-          .sort((left, right) => left.distance - right.distance)
+          .sort((left, right) => left.distance - right.distance || Number(left.isHidden) - Number(right.isHidden))
           .map(({ petId, distance }) => ({ petId, distance }));
 
         return {
@@ -277,20 +278,7 @@ export class PetService extends BaseService {
       throw new NotFoundException('Pet not found');
     }
 
-    const { assetCount, feature, ...pet } = result;
-    return {
-      ...pet,
-      assetCount: assetCount ?? 0,
-      featureAssetId: feature?.assetId,
-      featureIsVideo: feature?.type === AssetType.Video,
-      featureFrameTimestampMs: feature?.frameTimestampMs,
-      imageWidth: feature?.imageWidth,
-      imageHeight: feature?.imageHeight,
-      boundingBoxX1: feature?.boundingBoxX1,
-      boundingBoxY1: feature?.boundingBoxY1,
-      boundingBoxX2: feature?.boundingBoxX2,
-      boundingBoxY2: feature?.boundingBoxY2,
-    };
+    return mapPet(result);
   }
 
   async getAssetPets(auth: AuthDto, assetId: string): Promise<AssetPetResponseDto[]> {
@@ -664,17 +652,11 @@ export class PetService extends BaseService {
       await this.petRepository.deleteAllDetections();
     }
 
-    let jobs: JobItem[] = [];
-    for await (const asset of this.petRepository.streamAssetsForDetection(force)) {
-      jobs.push({ name: JobName.AssetDetectPets, data: { id: asset.id, force } });
-      if (!(jobs.length >= JOBS_ASSET_PAGINATION_SIZE)) {
-        continue;
-      }
-
-      await this.jobRepository.queueAll(jobs);
-      jobs = [];
+    for await (const assets of batched(this.petRepository.streamAssetsForDetection(force))) {
+      await this.jobRepository.queueAll(
+        assets.map(({ id }) => ({ name: JobName.AssetDetectPets, data: { id, force } })),
+      );
     }
-    await this.jobRepository.queueAll(jobs);
     return JobStatus.Success;
   }
 
@@ -924,22 +906,8 @@ export class PetService extends BaseService {
 
     await this.databaseRepository.prewarm(VectorIndex.Pet);
     const lastRun = new Date().toISOString();
-    let jobs: JobItem[] = [];
-    const queueSightings = async (sightings: AsyncIterable<{ id: string }>) => {
-      for await (const sighting of sightings) {
-        jobs.push({ name: JobName.PetRecognition, data: { id: sighting.id, deferred: false } });
-        if (!(jobs.length >= JOBS_ASSET_PAGINATION_SIZE)) {
-          continue;
-        }
-
-        await this.jobRepository.queueAll(jobs);
-        jobs = [];
-      }
-    };
-
-    await queueSightings(this.petRepository.getAllUnassigned());
-    await queueSightings(this.petRepository.getSightingsForSharedRecognition());
-    await this.jobRepository.queueAll(jobs);
+    await this.queuePetRecognition(this.petRepository.getAllUnassigned());
+    await this.queuePetRecognition(this.petRepository.getSightingsForSharedRecognition());
     await this.petRepository.cleanupEmptyPets();
     await this.systemMetadataRepository.set(SystemMetadataKey.PetRecognitionState, { lastRun });
     return JobStatus.Success;
@@ -1012,24 +980,7 @@ export class PetService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    const identityMatch = await this.petRepository.searchIdentityCandidates(
-      sighting.asset.ownerId,
-      sighting.species,
-      embedding,
-      config.maxDistance,
-      1,
-    );
-    let petId = identityMatch.at(0)?.petId;
-
-    if (isCore && !petId) {
-      const pet = await this.petRepository.create({
-        ownerId: sighting.asset.ownerId,
-        species: sighting.species,
-        featurePetAssetId: sighting.id,
-      });
-      petId = pet.id;
-    }
-
+    const petId = await this.findOrCreatePet(sighting.asset.ownerId, sharedSighting, isCore, config.maxDistance);
     if (petId) {
       await this.petRepository.assign(sighting.id, petId);
     }
@@ -1041,17 +992,30 @@ export class PetService extends BaseService {
     albumId?: string;
     ownerId?: string;
   }): Promise<void> {
-    let jobs: JobItem[] = [];
-    for await (const sighting of this.petRepository.getSightingsForSharedRecognition(options)) {
-      jobs.push({ name: JobName.PetRecognition, data: { id: sighting.id, deferred: false } });
-      if (!(jobs.length >= JOBS_ASSET_PAGINATION_SIZE)) {
-        continue;
-      }
+    await this.queuePetRecognition(this.petRepository.getSightingsForSharedRecognition(options));
+  }
 
-      await this.jobRepository.queueAll(jobs);
-      jobs = [];
+  private async queuePetRecognition(sightings: AsyncIterable<{ id: string }>): Promise<void> {
+    for await (const batch of batched(sightings)) {
+      await this.jobRepository.queueAll(
+        batch.map(({ id }) => ({ name: JobName.PetRecognition, data: { id, deferred: false } })),
+      );
     }
-    await this.jobRepository.queueAll(jobs);
+  }
+
+  private async findOrCreatePet(
+    ownerId: string,
+    { id, species, embedding }: { id: string; species: string; embedding: string },
+    isCore: boolean,
+    maxDistance: number,
+  ): Promise<string | undefined> {
+    const [match] = await this.petRepository.searchIdentityCandidates(ownerId, species, embedding, maxDistance, 1);
+    if (match || !isCore) {
+      return match?.petId;
+    }
+
+    const pet = await this.petRepository.create({ ownerId, species, featurePetAssetId: id });
+    return pet.id;
   }
 
   private async recognizePetForUser(
@@ -1069,26 +1033,8 @@ export class PetService extends BaseService {
       numResults: config.minPets,
       species: sighting.species,
     });
-
-    const identityMatch = await this.petRepository.searchIdentityCandidates(
-      userId,
-      sighting.species,
-      sighting.embedding,
-      config.maxDistance,
-      1,
-    );
-    let petId = identityMatch.at(0)?.petId;
-
     const isCore = matches.length >= config.minPets && sighting.visibility === AssetVisibility.Timeline;
-    if (!petId && isCore) {
-      const pet = await this.petRepository.create({
-        ownerId: userId,
-        species: sighting.species,
-        featurePetAssetId: sighting.id,
-      });
-      petId = pet.id;
-    }
-
+    const petId = await this.findOrCreatePet(userId, sighting, isCore, config.maxDistance);
     if (petId) {
       await this.petRepository.assignIdentity(sighting.id, petId, userId);
     }

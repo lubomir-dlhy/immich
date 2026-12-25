@@ -14,7 +14,7 @@
   type Props = {
     screenshot: ScreenshotResponseDto;
     onOpen: (assetId: string) => void;
-    onTopicSelect?: (topicId: string) => void;
+    onTopicSelect: (topicId: string) => void;
   };
 
   const { screenshot, onOpen, onTopicSelect }: Props = $props();
@@ -82,23 +82,14 @@
       <ul class="flex flex-wrap gap-1.5" aria-label={$t('screenshot_topics')}>
         {#each screenshot.topics as topic (topic.id)}
           <li>
-            {#if onTopicSelect}
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary transition-colors outline-none hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-primary"
-                onclick={() => onTopicSelect(topic.id)}
-              >
-                <span aria-hidden="true">{topic.icon || '🗂️'}</span>
-                {topic.name}
-              </button>
-            {:else}
-              <span
-                class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary"
-              >
-                <span aria-hidden="true">{topic.icon || '🗂️'}</span>
-                {topic.name}
-              </span>
-            {/if}
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary transition-colors outline-none hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-primary"
+              onclick={() => onTopicSelect(topic.id)}
+            >
+              <span aria-hidden="true">{topic.icon || '🗂️'}</span>
+              {topic.name}
+            </button>
           </li>
         {/each}
       </ul>
