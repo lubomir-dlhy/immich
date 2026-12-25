@@ -77,6 +77,35 @@
   );
   const focusDistanceRadius = (distance: number) =>
     focusInnerRadius + (distance / focusMaxDistance) * (focusRadius - focusInnerRadius);
+  const separate = (points: PetClusterPointDto[], positions: Record<string, { x: number; y: number }>, gap: number) => {
+    for (const [index, left] of points.entries()) {
+      for (let candidateIndex = index + 1; candidateIndex < points.length; candidateIndex++) {
+        const right = points[candidateIndex];
+        const leftPosition = positions[left.id];
+        const rightPosition = positions[right.id];
+        let deltaX = rightPosition.x - leftPosition.x;
+        let deltaY = rightPosition.y - leftPosition.y;
+        let distance = Math.hypot(deltaX, deltaY);
+        const minimumDistance = radius(left.assetCount) + radius(right.assetCount) + gap;
+        if (distance >= minimumDistance) {
+          continue;
+        }
+        if (distance < 0.001) {
+          const angle = ((index + 1) * (candidateIndex + 1) * 1.618) % (Math.PI * 2);
+          deltaX = Math.cos(angle);
+          deltaY = Math.sin(angle);
+          distance = 1;
+        }
+        const adjustment = (minimumDistance - distance) / 2;
+        const unitX = deltaX / distance;
+        const unitY = deltaY / distance;
+        leftPosition.x -= unitX * adjustment;
+        leftPosition.y -= unitY * adjustment;
+        rightPosition.x += unitX * adjustment;
+        rightPosition.y += unitY * adjustment;
+      }
+    }
+  };
   const overviewPositions = $derived.by(() => {
     const positions: Record<string, { x: number; y: number }> = Object.fromEntries(
       points.map((point) => [
@@ -89,33 +118,7 @@
     );
 
     for (let iteration = 0; iteration < 60; iteration++) {
-      for (const [index, left] of points.entries()) {
-        for (let candidateIndex = index + 1; candidateIndex < points.length; candidateIndex++) {
-          const right = points[candidateIndex];
-          const leftPosition = positions[left.id];
-          const rightPosition = positions[right.id];
-          let deltaX = rightPosition.x - leftPosition.x;
-          let deltaY = rightPosition.y - leftPosition.y;
-          let distance = Math.hypot(deltaX, deltaY);
-          const minimumDistance = radius(left.assetCount) + radius(right.assetCount) + 16;
-          if (distance >= minimumDistance) {
-            continue;
-          }
-          if (distance < 0.001) {
-            const angle = ((index + 1) * (candidateIndex + 1) * 1.618) % (Math.PI * 2);
-            deltaX = Math.cos(angle);
-            deltaY = Math.sin(angle);
-            distance = 1;
-          }
-          const adjustment = (minimumDistance - distance) / 2;
-          const unitX = deltaX / distance;
-          const unitY = deltaY / distance;
-          leftPosition.x -= unitX * adjustment;
-          leftPosition.y -= unitY * adjustment;
-          rightPosition.x += unitX * adjustment;
-          rightPosition.y += unitY * adjustment;
-        }
-      }
+      separate(points, positions, 16);
       for (const point of points) {
         const pointRadius = radius(point.assetCount) + 8;
         positions[point.id].x = Math.max(pointRadius, Math.min(width - pointRadius, positions[point.id].x));
@@ -163,34 +166,9 @@
     // Resolve thumbnail collisions tangentially. Reprojecting each point onto
     // its exact distance radius after every adjustment preserves the metric;
     // the weak anchor pull keeps its bearing close to the global projection.
+    const neighborPoints = selectedNeighbors.map(({ point }) => point);
     for (let iteration = 0; iteration < 80; iteration++) {
-      for (const [index, left] of selectedNeighbors.entries()) {
-        for (let candidateIndex = index + 1; candidateIndex < selectedNeighbors.length; candidateIndex++) {
-          const right = selectedNeighbors[candidateIndex];
-          const leftPosition = positions[left.point.id];
-          const rightPosition = positions[right.point.id];
-          let deltaX = rightPosition.x - leftPosition.x;
-          let deltaY = rightPosition.y - leftPosition.y;
-          let distance = Math.hypot(deltaX, deltaY);
-          const minimumDistance = radius(left.point.assetCount) + radius(right.point.assetCount) + 18;
-          if (distance >= minimumDistance) {
-            continue;
-          }
-          if (distance < 0.001) {
-            const fallbackAngle = ((index + 1) * (candidateIndex + 1) * 1.618) % (Math.PI * 2);
-            deltaX = Math.cos(fallbackAngle);
-            deltaY = Math.sin(fallbackAngle);
-            distance = 1;
-          }
-          const adjustment = (minimumDistance - distance) / 2;
-          const unitX = deltaX / distance;
-          const unitY = deltaY / distance;
-          leftPosition.x -= unitX * adjustment;
-          leftPosition.y -= unitY * adjustment;
-          rightPosition.x += unitX * adjustment;
-          rightPosition.y += unitY * adjustment;
-        }
-      }
+      separate(neighborPoints, positions, 18);
 
       for (const neighbor of selectedNeighbors) {
         const position = positions[neighbor.point.id];
