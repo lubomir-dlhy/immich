@@ -36,10 +36,13 @@
   };
 
   let { assetId, sighting, trackIds, name, timeLabel, imageUrl, canReject, onClose }: Props = $props();
+  const pageSize = 40;
   let loading = $state(true);
+  let failed = $state(false);
   let saving = $state(false);
   let creating = $state(false);
   let searchTerm = $state('');
+  let visibleCount = $state(pageSize);
   let newName = $state('');
   let newSpecies = $state(sighting.species === Species.Cat ? Species.Cat : Species.Dog);
   let scope = $state<'track' | 'video'>('track');
@@ -52,16 +55,17 @@
   const getMatchPercentage = (distance: number) => Math.round(Math.max(0, Math.min(1, 1 - distance)) * 100);
   const filteredPets = $derived(
     pets
-      .filter(({ id, isHidden }) => id !== currentPet?.id && !isHidden && !suggestionIds.has(id))
+      .filter(({ id, isHidden }) => id !== currentPet?.id && !isHidden && (!!searchTerm || !suggestionIds.has(id)))
       .filter((pet) => pet.species === sighting.species)
       .filter(
         (pet) =>
           !searchTerm || normalizeSearchString(pet.name || pet.species).includes(normalizeSearchString(searchTerm)),
-      )
-      .slice(0, 40),
+      ),
   );
 
-  onMount(async () => {
+  const load = async () => {
+    loading = true;
+    failed = false;
     try {
       const [allPets, matches] = await Promise.all([
         getPets(),
@@ -70,11 +74,14 @@
       pets = allPets;
       suggestions = matches.filter(({ pet }) => pet.id !== currentPet?.id);
     } catch (error) {
-      handleError(error, $t('pet_assignment_failed'));
+      failed = true;
+      handleError(error, $t('failed_to_load_pets'), { notify: false });
     } finally {
       loading = false;
     }
-  });
+  };
+
+  onMount(load);
 
   const refreshPets = async () => {
     petManager.invalidate();
@@ -198,53 +205,67 @@
         </div>
       </div>
     {:else}
-      {#if suggestions.length > 0}
-        <p class="mt-4 mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{$t('suggestions')}</p>
-        <div class="grid grid-cols-3 gap-2">
-          {#each suggestions as suggestion (suggestion.pet.id)}
-            {const pet = $derived(suggestion.pet)}
-            {const matchPercentage = $derived(getMatchPercentage(suggestion.distance))}
+      {#if failed}
+        <div class="mt-4 flex items-center justify-between gap-2" role="alert">
+          <p class="text-sm text-danger">{$t('failed_to_load_pets')}</p>
+          <Button size="small" variant="ghost" onclick={() => void load()}>{$t('retry')}</Button>
+        </div>
+      {:else}
+        {#if suggestions.length > 0 && !searchTerm}
+          <p class="mt-4 mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{$t('suggestions')}</p>
+          <div class="grid grid-cols-3 gap-2">
+            {#each suggestions as suggestion (suggestion.pet.id)}
+              {const pet = $derived(suggestion.pet)}
+              {const matchPercentage = $derived(getMatchPercentage(suggestion.distance))}
+              <button
+                type="button"
+                class="min-w-0 rounded-xl p-1.5 text-center hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
+                onclick={() => assignPet(pet)}
+                disabled={saving}
+              >
+                <PetThumbnail {pet} class="mx-auto aspect-square w-full rounded-lg" />
+                <p class="mt-1 truncate text-xs font-medium">{pet.name || $t('unrecognized_pet')}</p>
+                <p class="text-xs text-light-600">
+                  {$t('match_percentage', { values: { value: matchPercentage } })}
+                </p>
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="mt-3">
+          <Input
+            aria-label={$t('search_pets')}
+            name="pet-search"
+            autocomplete="off"
+            placeholder="{$t('search_pets')}…"
+            bind:value={searchTerm}
+          />
+        </div>
+
+        <div class="mt-2 max-h-48 overflow-y-auto overscroll-contain">
+          {#each filteredPets.slice(0, visibleCount) as pet (pet.id)}
             <button
               type="button"
-              class="min-w-0 rounded-xl p-1.5 text-center hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
+              class="flex w-full min-w-0 items-center gap-2 rounded-lg p-2 text-start hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
               onclick={() => assignPet(pet)}
               disabled={saving}
             >
-              <PetThumbnail {pet} class="mx-auto aspect-square w-full rounded-lg" />
-              <p class="mt-1 truncate text-xs font-medium">{pet.name || $t('unrecognized_pet')}</p>
-              <p class="text-xs text-light-600">
-                {$t('match_percentage', { values: { value: matchPercentage } })}
-              </p>
+              <PetThumbnail {pet} class="size-9 shrink-0 rounded-full" />
+              <span class="truncate text-sm font-medium">{pet.name || $t('unrecognized_pet')}</span>
             </button>
+          {:else}
+            {#if searchTerm || suggestions.length === 0}
+              <p class="p-2 text-sm text-light-600">{$t('no_pets_found')}</p>
+            {/if}
           {/each}
+          {#if filteredPets.length > visibleCount}
+            <Button size="small" variant="ghost" fullWidth onclick={() => (visibleCount += pageSize)}>
+              {$t('load_more')}
+            </Button>
+          {/if}
         </div>
       {/if}
-
-      <div class="mt-3">
-        <Input
-          aria-label={$t('search_pets')}
-          name="pet-search"
-          autocomplete="off"
-          placeholder="{$t('search_pets')}…"
-          bind:value={searchTerm}
-        />
-      </div>
-
-      <div class="mt-2 max-h-48 overflow-y-auto overscroll-contain">
-        {#each filteredPets as pet (pet.id)}
-          <button
-            type="button"
-            class="flex w-full min-w-0 items-center gap-2 rounded-lg p-2 text-start hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-immich-primary dark:hover:bg-gray-800"
-            onclick={() => assignPet(pet)}
-            disabled={saving}
-          >
-            <PetThumbnail {pet} class="size-9 shrink-0 rounded-full" />
-            <span class="truncate text-sm font-medium">{pet.name || $t('unrecognized_pet')}</span>
-          </button>
-        {:else}
-          <p class="p-2 text-sm text-light-600">{$t('no_pets_found')}</p>
-        {/each}
-      </div>
 
       <div class="mt-3 grid grid-cols-2 gap-2">
         <Button size="small" fullWidth variant="outline" onclick={() => (creating = true)} disabled={saving}>

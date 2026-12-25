@@ -1,9 +1,9 @@
 <script lang="ts">
+  import PetPicker from '#lib/components/pets/PetPicker.svelte';
   import PetThumbnail from '#lib/components/pets/PetThumbnail.svelte';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { mergePets, type PetResponseDto } from '@immich/sdk';
-  import { FormModal, Icon, toastManager } from '@immich/ui';
-  import { mdiCallMerge } from '@mdi/js';
+  import { FormModal, toastManager } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -13,7 +13,7 @@
   };
 
   let { source, candidates, onClose }: Props = $props();
-  let targetId = $state(candidates[0]?.id ?? '');
+  let targetId = $state<string>();
   const target = $derived(candidates.find(({ id }) => id === targetId));
 
   const onSubmit = async () => {
@@ -34,45 +34,18 @@
 <FormModal
   title={$t('merge_pets')}
   submitColor="primary"
+  size="small"
   submitText={$t('merge_pets')}
   disabled={!target}
   {onClose}
   {onSubmit}
 >
-  <p class="mb-4 text-sm text-gray-500 dark:text-gray-300">{$t('select_pet_to_merge')}</p>
-
-  <div class="flex items-center justify-center gap-5">
-    <div class="w-28 text-center">
-      <PetThumbnail pet={source} class="aspect-square rounded-full" />
-      <p class="mt-2 truncate font-medium">{source.name || $t('unrecognized_pet')}</p>
-    </div>
-
-    <Icon icon={mdiCallMerge} size="42" class="rotate-90 text-gray-500 dark:text-gray-300" />
-
-    {#if target}
-      <div class="w-32 text-center">
-        <PetThumbnail pet={target} class="aspect-square rounded-full" />
-        <p class="mt-2 truncate font-medium">{target.name || $t('unrecognized_pet')}</p>
-      </div>
-    {/if}
+  <div class="flex items-center gap-3">
+    <PetThumbnail pet={source} class="size-14 shrink-0 rounded-full" />
+    <p class="text-sm">
+      {$t('merge_pet_description', { values: { name: source.name || null } })}
+    </p>
   </div>
 
-  <div class="mt-6 grid max-h-56 grid-cols-3 gap-3 overflow-y-auto p-1 sm:grid-cols-4">
-    {#each candidates as pet (pet.id)}
-      <button
-        type="button"
-        class={[
-          'min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary',
-          pet.id === targetId && 'bg-primary/10 ring-2 ring-primary',
-        ]}
-        aria-pressed={pet.id === targetId}
-        onclick={() => (targetId = pet.id)}
-      >
-        <PetThumbnail {pet} class="aspect-square rounded-full" />
-        <p class="mt-1 truncate text-xs">{pet.name || $t('unrecognized_pet')}</p>
-      </button>
-    {:else}
-      <p class="col-span-full text-sm text-light-600">{$t('no_pets_found')}</p>
-    {/each}
-  </div>
+  <PetPicker pets={candidates} bind:value={targetId} />
 </FormModal>

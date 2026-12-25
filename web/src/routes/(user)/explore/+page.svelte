@@ -131,10 +131,14 @@
       <SingleGridRow class="grid grid-flow-col grid-auto-fill-20 gap-x-4 md:grid-auto-fill-28">
         {#snippet children({ itemCount })}
           {#each pets.slice(0, itemCount) as pet (pet.id)}
-            <a href={Route.search({ petIds: [pet.id] })} class="relative text-center">
+            <a
+              href={Route.search({ petIds: [pet.id] })}
+              aria-label={pet.name || $t('unrecognized_pet')}
+              class="relative text-center"
+            >
               <PetThumbnail {pet} class="aspect-square rounded-full" />
               <p class="mt-2 truncate text-sm font-medium dark:text-white">
-                {pet.name || $t('unrecognized_pet')}
+                {pet.name}
               </p>
             </a>
           {/each}

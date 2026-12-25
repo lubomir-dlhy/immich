@@ -147,27 +147,34 @@
             </form>
           </div>
 
-          <div class="flex items-center gap-1 overflow-x-auto" data-testid="screenshot-topics">
-            <ScreenshotTopicChip
-              name={$t('all_topics')}
-              selected={!filter.topicId}
-              label={$t('screenshot_topic_filter', {
-                values: { name: $t('all_topics'), count: overview.counts.total },
-              })}
-              onSelect={() => void applyFilter({ topicId: undefined })}
-            />
-            {#each topLevelTopics as topic (topic.id)}
+          <div class="flex items-start gap-2">
+            <div
+              class="flex min-w-0 grow items-center gap-1 overflow-x-auto lg:flex-wrap"
+              data-testid="screenshot-topics"
+            >
               <ScreenshotTopicChip
-                name={topic.name}
-                icon={topic.icon || '🗂️'}
-                inboxCount={topic.inboxCount}
-                selected={topic.id === activeTopic?.id}
-                label={$t('screenshot_topic_filter', { values: { name: topic.name, count: topic.count } })}
-                menuItems={getTopicMenu(topic.id)}
-                onSelect={() => void applyFilter({ topicId: topic.id === filter.topicId ? undefined : topic.id })}
+                name={$t('all_topics')}
+                selected={!filter.topicId}
+                label={$t('screenshot_topic_filter', {
+                  values: { name: $t('all_topics'), count: overview.counts.total },
+                })}
+                onSelect={() => void applyFilter({ topicId: undefined })}
               />
-            {/each}
-            <ActionButton action={CreateTopic} type="button" size="small" />
+              {#each topLevelTopics as topic (topic.id)}
+                <ScreenshotTopicChip
+                  name={topic.name}
+                  icon={topic.icon || '🗂️'}
+                  inboxCount={topic.inboxCount}
+                  selected={topic.id === activeTopic?.id}
+                  label={$t('screenshot_topic_filter', { values: { name: topic.name, count: topic.count } })}
+                  menuItems={topic.id === filter.topicId ? getTopicMenu(topic.id) : []}
+                  onSelect={() => void applyFilter({ topicId: topic.id === filter.topicId ? undefined : topic.id })}
+                />
+              {/each}
+            </div>
+            <div class="shrink-0 whitespace-nowrap">
+              <ActionButton action={CreateTopic} type="button" size="small" />
+            </div>
           </div>
           {#if activeTopic && activeSubtopics.length > 0}
             <ScreenshotSubtopicBar
@@ -184,7 +191,7 @@
       <section aria-label={selectedTopic?.name ?? $t('screenshots')} aria-busy={listQuery.isFetching}>
         {#if screenshots.length > 0}
           <div
-            class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4"
+            class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] gap-4"
             data-testid="screenshot-grid"
           >
             {#each screenshots as screenshot (screenshot.assetId)}
@@ -205,10 +212,17 @@
             </div>
           {/if}
         {:else if listQuery.isPending}
-          <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4" aria-hidden="true">
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] gap-4" aria-hidden="true">
             {#each { length: 8 } as _, index (index)}
-              <div class="h-96 animate-pulse rounded-2xl bg-subtle"></div>
+              <div class="h-72 animate-pulse rounded-2xl bg-subtle"></div>
             {/each}
+          </div>
+        {:else if listQuery.isError}
+          <div class="flex flex-col items-center px-6 py-16 text-center" role="alert">
+            <h2 class="text-xl font-medium text-dark">{$t('screenshots_load_failed')}</h2>
+            <Button class="mt-4" variant="outline" shape="round" onclick={() => void listQuery.refetch()}>
+              {$t('retry')}
+            </Button>
           </div>
         {:else if overview.counts.total === 0}
           <div class="flex flex-col items-center px-6 py-16 text-center">
@@ -230,7 +244,9 @@
           </div>
         {:else}
           <div class="flex flex-col items-center px-6 py-16 text-center">
-            <h2 class="text-xl font-medium text-dark">{$t('screenshots_no_results')}</h2>
+            <h2 class="text-xl font-medium text-dark">
+              {isFiltered ? $t('screenshots_no_matches') : $t('screenshots_no_results')}
+            </h2>
             {#if isFiltered}
               <Button
                 class="mt-4"

@@ -13,9 +13,20 @@
   };
 
   const { name, icon, inboxCount = 0, selected, label, menuItems = [], onSelect }: Props = $props();
+
+  const revealInStrip = (chip: HTMLElement) => {
+    const strip = chip.parentElement;
+    if (!selected || !strip) {
+      return;
+    }
+    const stripBox = strip.getBoundingClientRect();
+    const chipBox = chip.getBoundingClientRect();
+    strip.scrollBy({ left: chipBox.left - stripBox.left - (stripBox.width - chipBox.width) / 2 });
+  };
 </script>
 
 <div
+  {@attach revealInStrip}
   class={[
     'flex h-9 shrink-0 items-center rounded-full text-sm transition-colors',
     selected ? 'bg-primary/10 text-primary' : 'text-dark hover:bg-subtle',

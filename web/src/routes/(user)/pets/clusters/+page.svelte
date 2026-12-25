@@ -27,10 +27,13 @@
   }
 
   let { data }: Props = $props();
-  const width = 1200;
-  const height = 760;
   const padding = 90;
   const radius = (count = 0) => Math.min(25, 11 + Math.sqrt(Math.max(1, count)) * 2.2);
+  let viewportWidth = $state(1200);
+  const isPhone = $derived(viewportWidth < 640);
+  const width = $derived(isPhone ? 700 : 1200);
+  const height = $derived(isPhone ? 1100 : 760);
+  const markerScale = $derived(isPhone ? 1.3 : 1);
   let svgElement = $state<SVGSVGElement>();
   let zoomBehavior: ZoomBehavior<SVGSVGElement, unknown>;
   let plotTransform = $state('translate(0,0) scale(1)');
@@ -46,7 +49,6 @@
   const showHidden = $derived(!!filter.hidden);
   const search = $derived(filter.q ?? '');
   let searchText = $state(page.url.searchParams.get('q') ?? '');
-  let viewportWidth = $state(1200);
 
   const points = $derived(
     data.clusterMap.points.filter(
@@ -70,8 +72,10 @@
   const renderedPoints = $derived(selected ? [selected, ...selectedNeighbors.map(({ point }) => point)] : points);
   // Keep the map readable while zooming: geometry expands, but visual markers
   // become slightly smaller instead of being magnified with the plot.
-  const semanticScale = $derived(Math.pow(zoomScale, -1.15));
-  const mapViewBox = $derived(selected && viewportWidth < 640 ? '300 70 600 620' : `0 0 ${width} ${height}`);
+  const semanticScale = $derived(markerScale * Math.pow(zoomScale, -1.15));
+  const mapViewBox = $derived(
+    selected && isPhone ? `${width / 2 - 300} ${height / 2 - 310} 600 620` : `0 0 ${width} ${height}`,
+  );
   const focusMaxDistance = $derived(
     Math.max(data.clusterMap.recognitionThreshold, ...selectedNeighbors.map(({ distance }) => distance)),
   );
@@ -94,7 +98,7 @@
         let deltaX = rightPosition.x - leftPosition.x;
         let deltaY = rightPosition.y - leftPosition.y;
         let distance = Math.hypot(deltaX, deltaY);
-        const minimumDistance = radius(left.assetCount) + radius(right.assetCount) + gap;
+        const minimumDistance = (radius(left.assetCount) + radius(right.assetCount) + gap) * markerScale;
         if (distance >= minimumDistance) {
           continue;
         }
@@ -126,9 +130,9 @@
     );
 
     for (let iteration = 0; iteration < 60; iteration++) {
-      separate(points, positions, 16);
+      separate(points, positions, isPhone ? 44 : 16);
       for (const point of points) {
-        const pointRadius = radius(point.assetCount) + 8;
+        const pointRadius = (radius(point.assetCount) + 8) * markerScale;
         positions[point.id].x = Math.max(pointRadius, Math.min(width - pointRadius, positions[point.id].x));
         positions[point.id].y = Math.max(pointRadius, Math.min(height - pointRadius, positions[point.id].y));
       }
@@ -308,6 +312,12 @@
         />
       </div>
 
+      {#if points.length === 0}
+        <p class="pointer-events-none absolute inset-0 flex items-center justify-center font-medium">
+          {data.clusterMap.points.length > 0 ? $t('no_pets_found') : $t('pets_empty')}
+        </p>
+      {/if}
+
       <svg
         bind:this={svgElement}
         viewBox={mapViewBox}
@@ -377,7 +387,7 @@
                 <text
                   y={radius(point.assetCount) + 22}
                   text-anchor="middle"
-                  class="pointer-events-none fill-current text-[13px] font-medium"
+                  class="pointer-events-none fill-current stroke-light stroke-4 text-[13px] font-medium [paint-order:stroke]"
                 >
                   {point.name || $t('unrecognized_pet')}
                 </text>

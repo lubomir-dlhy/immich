@@ -16,7 +16,7 @@
 </script>
 
 <div
-  class="flex items-center gap-1 overflow-x-auto"
+  class="flex items-center gap-1 overflow-x-auto lg:flex-wrap"
   role="group"
   aria-label={$t('subtopics_of', { values: { name: topic.name } })}
   data-testid="screenshot-subtopics"
@@ -32,7 +32,7 @@
       icon={subtopic.icon || '🗂️'}
       inboxCount={subtopic.inboxCount}
       selected={selectedId === subtopic.id}
-      menuItems={getMenu(subtopic.id)}
+      menuItems={selectedId === subtopic.id ? getMenu(subtopic.id) : []}
       onSelect={() => onSelect(subtopic.id)}
     />
   {/each}

@@ -13,7 +13,7 @@
   import { handleError } from '#lib/utils/handle-error.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { Species, createAssetPet, getPets, type PersonResponseDto, type PetResponseDto } from '@immich/sdk';
-  import { Button, Input, modalManager, shortcut, toastManager } from '@immich/ui';
+  import { Button, Input, LoadingSpinner, modalManager, shortcut, toastManager } from '@immich/ui';
   import { Canvas, InteractiveFabricObject, Rect } from 'fabric';
   import { clamp } from 'lodash-es';
   import { onDestroy, onMount, tick } from 'svelte';
@@ -38,6 +38,7 @@
   const query = createQuery(() => ({ ...getAllPeopleQuery({ page: 1, size: 1000, withHidden: false }), staleTime: 0 }));
   const candidates = $derived(query.data?.people ?? []);
   let petCandidates = $state<PetResponseDto[]>([]);
+  let petStatus = $state<'loading' | 'ready' | 'failed'>('loading');
 
   let searchTerm = $state('');
   let faceBoxPosition = $state({ left: 0, top: 0, width: 0, height: 0 });
@@ -97,12 +98,23 @@
   onMount(async () => {
     setupCanvas();
     if (mode === 'pets') {
-      const pets = await getPets();
-      petCandidates = pets.filter(({ isHidden }) => !isHidden);
+      await loadPets();
     }
     await tick();
     searchInputEl?.focus();
   });
+
+  const loadPets = async () => {
+    petStatus = 'loading';
+    try {
+      const pets = await getPets();
+      petCandidates = pets.filter(({ isHidden }) => !isHidden);
+      petStatus = 'ready';
+    } catch (error) {
+      petStatus = 'failed';
+      handleError(error, $t('failed_to_load_pets'), { notify: false });
+    }
+  };
 
   const imageContentMetrics = $derived.by(() => {
     const natural = getNaturalSize(htmlElement);
@@ -116,12 +128,14 @@
     };
   });
 
+  let isRectMoved = false;
+
   const setDefaultFaceRectanglePosition = (faceRect: Rect) => {
-    const { offsetX, offsetY } = imageContentMetrics;
+    const { offsetX, offsetY, contentWidth, contentHeight } = imageContentMetrics;
 
     faceRect.set({
-      top: offsetY + 200,
-      left: offsetX + 200,
+      top: offsetY + clamp((contentHeight - faceRect.height) / 2, 0, 200),
+      left: offsetX + clamp((contentWidth - faceRect.width) / 2, 0, 200),
     });
 
     faceRect.setCoords();
@@ -142,7 +156,7 @@
       return;
     }
 
-    if (!isFaceRectIntersectingCanvas(faceRect, canvas)) {
+    if (!isRectMoved || !isFaceRectIntersectingCanvas(faceRect, canvas)) {
       setDefaultFaceRectanglePosition(faceRect);
     }
   });
@@ -232,10 +246,15 @@
     const rect = faceRect;
     const cvs = canvas;
     if (rect && cvs) {
+      const markMoved = () => {
+        isRectMoved = true;
+      };
+      rect.on('modified', markMoved);
       rect.on('moving', positionFaceSelector);
       rect.on('scaling', positionFaceSelector);
       cvs.on('object:modified', () => searchInputEl?.focus());
       return () => {
+        rect.off('modified', markMoved);
         rect.off('moving', positionFaceSelector);
         rect.off('scaling', positionFaceSelector);
         cvs.off('object:modified', () => searchInputEl?.focus());
@@ -450,10 +469,19 @@
               <PetThumbnail {pet} class="size-8 rounded-full shadow-sm" />
               <div class="min-w-0 text-start">
                 <p class="truncate text-sm">{pet.name || $t('unrecognized_pet')}</p>
-                <p class="text-xs text-gray-500 capitalize">{pet.species}</p>
+                <p class="text-xs text-gray-500">
+                  {pet.species === Species.Cat ? $t('pet_category_cat') : $t('pet_category_dog')}
+                </p>
               </div>
             </button>
           {/each}
+        </div>
+      {:else if mode === 'pets' && petStatus === 'loading'}
+        <div class="flex justify-center py-4"><LoadingSpinner /></div>
+      {:else if mode === 'pets' && petStatus === 'failed'}
+        <div class="flex flex-col items-center gap-2 py-4" role="alert">
+          <p class="text-sm text-danger">{$t('failed_to_load_pets')}</p>
+          <Button size="small" variant="ghost" onclick={() => void loadPets()}>{$t('retry')}</Button>
         </div>
       {:else if mode === 'people' && filteredCandidates.length > 0}
         <div class="mt-2 rounded-lg">

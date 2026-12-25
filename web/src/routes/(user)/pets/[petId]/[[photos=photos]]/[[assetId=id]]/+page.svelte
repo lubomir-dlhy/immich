@@ -23,7 +23,16 @@
     toastManager,
     type ActionItem,
   } from '@immich/ui';
-  import { mdiArrowLeft, mdiCallMerge, mdiCat, mdiDog, mdiDotsVertical, mdiEyeOffOutline, mdiImageMove } from '@mdi/js';
+  import {
+    mdiArrowLeft,
+    mdiCallMerge,
+    mdiCat,
+    mdiDog,
+    mdiDotsVertical,
+    mdiEyeOffOutline,
+    mdiEyeOutline,
+    mdiImageMove,
+  } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { afterNavigate, goto } from '$app/navigation';
@@ -88,6 +97,15 @@
     }
   };
 
+  const unhidePet = async () => {
+    try {
+      const updated = await updatePet({ id: pet.id, petUpdateDto: { isHidden: false } });
+      pet = { ...pet, ...updated };
+    } catch (error) {
+      handleError(error, $t('failed_to_update_pet'));
+    }
+  };
+
   const mergePet = async () => {
     try {
       const pets = await getPets();
@@ -135,7 +153,14 @@
   const HidePet: ActionItem = {
     title: $t('hide_pet'),
     icon: mdiEyeOffOutline,
+    $if: () => !pet.isHidden,
     onAction: hidePet,
+  };
+  const UnhidePet: ActionItem = {
+    title: $t('unhide_pet'),
+    icon: mdiEyeOutline,
+    $if: () => !!pet.isHidden,
+    onAction: unhidePet,
   };
   const MergePet: ActionItem = {
     title: $t('merge_pets'),
@@ -185,6 +210,9 @@
             <p class="text-sm text-gray-500 dark:text-gray-400">
               {$t('assets_count', { values: { count: pet.assetCount ?? 0 } })}
             </p>
+            {#if pet.isHidden}
+              <p class="text-sm text-gray-500 dark:text-gray-400">{$t('hidden')}</p>
+            {/if}
           </div>
         </section>
       </div>
@@ -214,7 +242,10 @@
   {:else}
     <ControlAppBar backIcon={mdiArrowLeft} onClose={() => goto(previousRoute)}>
       {#snippet trailing()}
-        <ContextMenuButton items={[HidePet, MergePet, MarkAsDog, MarkAsCat]} aria-label={$t('show_pet_options')} />
+        <ContextMenuButton
+          items={[HidePet, UnhidePet, MergePet, MarkAsDog, MarkAsCat]}
+          aria-label={$t('show_pet_options')}
+        />
       {/snippet}
     </ControlAppBar>
   {/if}

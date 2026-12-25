@@ -115,14 +115,6 @@
       </Field>
     </div>
 
-    <Field
-      label={$t('screenshot_topic_parent')}
-      description={hasSubtopics ? $t('screenshot_topic_parent_has_subtopics') : undefined}
-      disabled={hasSubtopics}
-    >
-      <Select bind:value={parentId} options={parentOptions} />
-    </Field>
-
     <div class="flex flex-wrap gap-1" role="group" aria-label={$t('suggested_icons')}>
       {#each suggestedIcons as suggestion (suggestion)}
         <button
@@ -139,5 +131,13 @@
         </button>
       {/each}
     </div>
+
+    <Field
+      label={$t('screenshot_topic_parent')}
+      description={hasSubtopics ? $t('screenshot_topic_parent_has_subtopics') : undefined}
+      disabled={hasSubtopics}
+    >
+      <Select bind:value={parentId} options={parentOptions} />
+    </Field>
   </div>
 </FormModal>

@@ -5,7 +5,7 @@
   import { Route } from '#lib/route.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { Species, getPet, getPets, updatePet, type PetResponseDto } from '@immich/sdk';
-  import { LoadingSpinner, modalManager } from '@immich/ui';
+  import { Button, LoadingSpinner, modalManager } from '@immich/ui';
   import { mdiCallMerge, mdiCat, mdiDog, mdiDotsVertical, mdiViewGridOutline } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -24,16 +24,19 @@
   let saving = $state(false);
   const otherSpecies = $derived(pet?.species === Species.Dog ? Species.Cat : Species.Dog);
 
-  onMount(async () => {
+  const load = async (request?: Promise<PetResponseDto>) => {
+    loading = true;
     try {
-      pet = await (petPromise ?? getPet({ id: petId }));
+      pet = await (request ?? getPet({ id: petId }));
       draftName = pet.name;
     } catch (error) {
-      handleError(error, $t('failed_to_load_pets'));
+      handleError(error, $t('failed_to_load_pet'), { notify: false });
     } finally {
       loading = false;
     }
-  });
+  };
+
+  onMount(() => load(petPromise));
 
   const save = async (updates: { name?: string; species?: Species }) => {
     if (!pet || saving) {
@@ -120,8 +123,9 @@
       <MenuOption icon={mdiCallMerge} text={$t('merge_pets')} onClick={() => void merge()} />
     </ButtonContextMenu>
   {:else}
-    <div class="flex w-full items-center py-1 text-sm text-gray-500 dark:text-gray-400">
-      <span>{$t('unrecognized_pet')}</span>
+    <div class="flex w-full items-center gap-2 py-1 text-sm" role="alert">
+      <span class="text-danger">{$t('failed_to_load_pet')}</span>
+      <Button size="small" variant="ghost" onclick={() => void load()}>{$t('retry')}</Button>
     </div>
   {/if}
 </div>

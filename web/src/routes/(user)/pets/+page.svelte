@@ -68,7 +68,7 @@
     </div>
   {:else}
     <div class="flex min-h-[calc(66vh-11rem)] items-center justify-center text-dark">
-      <h2 class="text-xl font-medium">{$t('pets_empty')}</h2>
+      <h2 class="text-xl font-medium">{pets.length > 0 ? $t('pets_all_hidden') : $t('pets_empty')}</h2>
     </div>
   {/if}
 </UserPageLayout>

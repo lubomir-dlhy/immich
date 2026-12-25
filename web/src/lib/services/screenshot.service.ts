@@ -233,6 +233,7 @@ export const getScreenshotTopicActions = (
           title: $t('sort_into_subtopics'),
           prompt: $t('sort_into_subtopics_prompt', { values: { name: topic.name, count: topic.count } }),
           confirmText: $t('sort_into_subtopics_confirm'),
+          confirmColor: 'primary',
         },
       }),
   };

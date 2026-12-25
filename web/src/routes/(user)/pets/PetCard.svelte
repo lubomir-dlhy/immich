@@ -5,7 +5,7 @@
   import { Route } from '#lib/route.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { Species, updatePet, type PetResponseDto } from '@immich/sdk';
-  import { mdiCallMerge, mdiCat, mdiDog, mdiDotsVertical, mdiEyeOff } from '@mdi/js';
+  import { mdiCallMerge, mdiCat, mdiDog, mdiDotsVertical, mdiEye, mdiEyeOff } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -38,9 +38,9 @@
     }
   };
 
-  const hidePet = async () => {
+  const setHidden = async (isHidden: boolean) => {
     try {
-      const updatedPet = await updatePet({ id: pet.id, petUpdateDto: { isHidden: true } });
+      const updatedPet = await updatePet({ id: pet.id, petUpdateDto: { isHidden } });
       onUpdate({ ...pet, ...updatedPet });
     } catch (error) {
       handleError(error, $t('failed_to_update_pet'));
@@ -64,7 +64,7 @@
     class="block rounded-full transition-opacity outline-none hover:opacity-85 focus-visible:ring-2 focus-visible:ring-primary"
     draggable="false"
   >
-    <PetThumbnail {pet} class="aspect-square rounded-full" />
+    <PetThumbnail {pet} class={['aspect-square rounded-full', pet.isHidden && 'opacity-40']} />
   </a>
 
   <div class="absolute top-2 right-2">
@@ -81,9 +81,11 @@
         text={otherSpecies === Species.Dog ? $t('mark_as_dog') : $t('mark_as_cat')}
       />
       <MenuOption onClick={() => onMerge(pet)} icon={mdiCallMerge} text={$t('merge_pets')} />
-      {#if !pet.isHidden}
-        <MenuOption onClick={hidePet} icon={mdiEyeOff} text={$t('hide_pet')} />
-      {/if}
+      <MenuOption
+        onClick={() => setHidden(!pet.isHidden)}
+        icon={pet.isHidden ? mdiEye : mdiEyeOff}
+        text={pet.isHidden ? $t('unhide_pet') : $t('hide_pet')}
+      />
     </ButtonContextMenu>
   </div>
 
@@ -96,7 +98,8 @@
   >
     <input
       type="text"
-      class="w-full rounded-lg border-0 bg-transparent py-1.5 text-center text-sm font-medium text-dark placeholder-light-500 outline-none hover:bg-subtle focus:bg-subtle focus:ring-2 focus:ring-primary disabled:opacity-60"
+      title={draftName || undefined}
+      class="w-full truncate rounded-lg border-0 bg-transparent py-1.5 text-center text-sm font-medium text-dark placeholder-light-500 outline-none hover:bg-subtle focus:bg-subtle focus:ring-2 focus:ring-primary disabled:opacity-60"
       aria-label={$t('pet_name')}
       placeholder={$t('add_a_name')}
       disabled={saving}
@@ -104,4 +107,7 @@
       onblur={() => void saveName()}
     />
   </form>
+  {#if pet.isHidden}
+    <p class="text-center text-xs text-light-600">{$t('hidden')}</p>
+  {/if}
 </article>

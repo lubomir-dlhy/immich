@@ -102,6 +102,7 @@
       size="small"
       variant="ghost"
       leadingIcon={mdiPlus}
+      class="shrink-0 whitespace-nowrap"
       disabled={!newTopicName.trim() || creating}
       onclick={() => void createTopic()}
     >

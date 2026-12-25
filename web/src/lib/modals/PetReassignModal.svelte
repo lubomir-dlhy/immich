@@ -1,9 +1,9 @@
 <script lang="ts">
+  import PetPicker from '#lib/components/pets/PetPicker.svelte';
   import PetThumbnail from '#lib/components/pets/PetThumbnail.svelte';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { reassignPetSightings, type PetResponseDto } from '@immich/sdk';
-  import { FormModal, Icon, toastManager } from '@immich/ui';
-  import { mdiImageMove, mdiPawOutline } from '@mdi/js';
+  import { FormModal, toastManager } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -34,66 +34,17 @@
 <FormModal
   title={$t('reassign_pet_photos')}
   submitColor="primary"
+  size="small"
   submitText={$t('reassign_pet_photos_submit', { values: { count: assetIds.length } })}
   {onClose}
   {onSubmit}
 >
-  <div class="flex items-center justify-center gap-5">
-    <div class="w-28 text-center">
-      <PetThumbnail pet={source} class="aspect-square rounded-full" />
-      <p class="mt-2 truncate font-medium">{source.name || $t('unrecognized_pet')}</p>
-    </div>
-
-    <Icon icon={mdiImageMove} size="38" class="text-gray-500 dark:text-gray-300" />
-
-    {#if target}
-      <div class="w-28 text-center">
-        <PetThumbnail pet={target} class="aspect-square rounded-full" />
-        <p class="mt-2 truncate font-medium">{target.name || $t('unrecognized_pet')}</p>
-      </div>
-    {:else}
-      <div class="flex w-28 flex-col items-center text-center">
-        <div
-          class="flex aspect-square w-full items-center justify-center rounded-full bg-primary/10 text-primary dark:bg-immich-dark-primary/15 dark:text-immich-dark-primary"
-        >
-          <Icon icon={mdiPawOutline} size="54" />
-        </div>
-        <p class="mt-2 truncate font-medium">{$t('create_new_pet')}</p>
-      </div>
-    {/if}
+  <div class="flex items-center gap-3">
+    <PetThumbnail pet={source} class="size-14 shrink-0 rounded-full" />
+    <p class="text-sm">
+      {$t('reassign_pet_photos_description', { values: { name: source.name || null, count: assetIds.length } })}
+    </p>
   </div>
 
-  <div class="mt-6 grid max-h-56 grid-cols-3 gap-3 overflow-y-auto p-1 sm:grid-cols-4">
-    <button
-      type="button"
-      class={[
-        'min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary',
-        !targetId && 'bg-primary/10 ring-2 ring-primary',
-      ]}
-      aria-pressed={!targetId}
-      onclick={() => (targetId = undefined)}
-    >
-      <div
-        class="flex aspect-square items-center justify-center rounded-full bg-primary/10 text-primary dark:bg-immich-dark-primary/15 dark:text-immich-dark-primary"
-      >
-        <Icon icon={mdiPawOutline} size="42" />
-      </div>
-      <p class="mt-1 truncate text-xs">{$t('create_new_pet')}</p>
-    </button>
-
-    {#each candidates as pet (pet.id)}
-      <button
-        type="button"
-        class={[
-          'min-w-0 rounded-xl p-1.5 transition-colors outline-none hover:bg-subtle focus-visible:ring-2 focus-visible:ring-primary',
-          pet.id === targetId && 'bg-primary/10 ring-2 ring-primary',
-        ]}
-        aria-pressed={pet.id === targetId}
-        onclick={() => (targetId = pet.id)}
-      >
-        <PetThumbnail {pet} class="aspect-square rounded-full" />
-        <p class="mt-1 truncate text-xs">{pet.name || $t('unrecognized_pet')}</p>
-      </button>
-    {/each}
-  </div>
+  <PetPicker pets={candidates} bind:value={targetId} allowNew />
 </FormModal>
