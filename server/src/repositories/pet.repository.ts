@@ -16,6 +16,20 @@ export interface GetSharedPetSightingsOptions {
   ownerId?: string;
 }
 
+const petAssignments = sql`assignments AS (
+        SELECT asset_pet."petId", asset_pet."assetId", pet_search.embedding
+        FROM asset_pet
+        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet.id
+        WHERE asset_pet."petId" IS NOT NULL
+          AND asset_pet."isRejected" = false
+        UNION ALL
+        SELECT asset_pet_identity."petId", asset_pet."assetId", pet_search.embedding
+        FROM asset_pet_identity
+        INNER JOIN asset_pet ON asset_pet.id = asset_pet_identity."petAssetId"
+        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet_identity."petAssetId"
+        WHERE asset_pet."isRejected" = false
+      )`;
+
 @Injectable()
 export class PetRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -258,19 +272,7 @@ export class PetRepository {
     limit: number,
   ): Promise<Array<{ petId: string; distance: number }>> {
     const { rows } = await sql<{ petId: string; distance: number }>`
-      WITH assignments AS (
-        SELECT asset_pet."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet.id
-        WHERE asset_pet."petId" IS NOT NULL
-          AND asset_pet."isRejected" = false
-        UNION ALL
-        SELECT asset_pet_identity."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet_identity
-        INNER JOIN asset_pet ON asset_pet.id = asset_pet_identity."petAssetId"
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet_identity."petAssetId"
-        WHERE asset_pet."isRejected" = false
-      ),
+      WITH ${petAssignments},
       asset_embeddings AS (
         -- Videos can contain many samples of the same appearance. Average per
         -- media first so a long video cannot dominate the identity score.
@@ -309,19 +311,7 @@ export class PetRepository {
 
   async getClusterCentroids(ownerId: string): Promise<Array<{ petId: string; embedding: string }>> {
     const { rows } = await sql<{ petId: string; embedding: string }>`
-      WITH assignments AS (
-        SELECT asset_pet."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet.id
-        WHERE asset_pet."petId" IS NOT NULL
-          AND asset_pet."isRejected" = false
-        UNION ALL
-        SELECT asset_pet_identity."petId", asset_pet."assetId", pet_search.embedding
-        FROM asset_pet_identity
-        INNER JOIN asset_pet ON asset_pet.id = asset_pet_identity."petAssetId"
-        INNER JOIN pet_search ON pet_search."petAssetId" = asset_pet_identity."petAssetId"
-        WHERE asset_pet."isRejected" = false
-      ),
+      WITH ${petAssignments},
       asset_embeddings AS (
         SELECT "petId", "assetId", avg(embedding) AS embedding
         FROM assignments
