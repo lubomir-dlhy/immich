@@ -2199,6 +2199,18 @@ describe(MetadataService.name, () => {
     });
   });
 
+  describe('handleTagAsset', () => {
+    it('should queue one sidecar write per asset', async () => {
+      await sut.handleTagAsset({ assetIds: ['asset-1', 'asset-2'], userId: 'user-1' });
+      await sut.handleUntagAsset({ assetIds: ['asset-3', 'asset-4'] });
+
+      expect(mocks.job.queueAll.mock.calls).toEqual([
+        [['asset-1', 'asset-2'].map((id) => ({ name: JobName.SidecarWrite, data: { id } }))],
+        [['asset-3', 'asset-4'].map((id) => ({ name: JobName.SidecarWrite, data: { id } }))],
+      ]);
+    });
+  });
+
   describe('handleSidecarWrite', () => {
     it('should skip assets that no longer exist', async () => {
       mocks.assetJob.getLockedPropertiesForMetadataExtraction.mockResolvedValue([]);

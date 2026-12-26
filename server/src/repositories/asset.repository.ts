@@ -1304,4 +1304,48 @@ export class AssetRepository {
       .where('asset.id', '=', id)
       .executeTakeFirstOrThrow();
   }
+
+  @GenerateSql({ params: [[DummyValue.UUID], { skipLocked: true }] })
+  updateExifTags(assetIds: string[], { skipLocked }: { skipLocked: boolean }): Promise<string[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await tx
+        .insertInto('asset_exif')
+        .columns(['assetId'])
+        .expression((eb) =>
+          eb
+            .selectFrom('asset')
+            .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+            .select('asset.id')
+            .where('asset.id', '=', anyUuid(assetIds))
+            .where('asset_exif.assetId', 'is', null)
+            .orderBy('asset.id'),
+        )
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+
+      const rows = await tx
+        .selectFrom('asset_exif')
+        .select('assetId')
+        .where('assetId', '=', anyUuid(assetIds))
+        .forUpdate()
+        .$if(skipLocked, (qb) => qb.skipLocked())
+        .execute();
+      const lockedIds = rows.map(({ assetId }) => assetId);
+
+      await tx
+        .updateTable('asset_exif')
+        .set((eb) => ({
+          tags: sql<string[]>`array(${eb
+            .selectFrom('tag')
+            .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+            .select('tag.value')
+            .whereRef('tag_asset.assetId', '=', 'asset_exif.assetId')})`,
+          lockedProperties: distinctLocked(eb, ['tags']),
+        }))
+        .where('assetId', '=', anyUuid(lockedIds))
+        .execute();
+
+      return lockedIds;
+    });
+  }
 }
