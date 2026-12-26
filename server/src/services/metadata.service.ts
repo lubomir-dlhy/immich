@@ -475,13 +475,13 @@ export class MetadataService extends BaseService {
   }
 
   @OnEvent({ name: 'AssetTag' })
-  async handleTagAsset({ assetId }: ArgOf<'AssetTag'>) {
-    await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id: assetId } });
+  async handleTagAsset({ assetIds }: ArgOf<'AssetTag'>) {
+    await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
   }
 
   @OnEvent({ name: 'AssetUntag' })
-  async handleUntagAsset({ assetId }: ArgOf<'AssetUntag'>) {
-    await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id: assetId } });
+  async handleUntagAsset({ assetIds }: ArgOf<'AssetUntag'>) {
+    await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
   }
 
   @OnJob({ name: JobName.SidecarWrite, queue: QueueName.Sidecar })

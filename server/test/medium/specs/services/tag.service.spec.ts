@@ -199,6 +199,86 @@ describe(TagService.name, () => {
       );
     });
 
+    it('should sync the exif tags of many assets and keep other locked properties', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const { asset: withLock } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: withoutExif } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: untouched } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({ assetId: withLock.id, description: 'note', lockedProperties: ['description'] });
+      await ctx.newExif({ assetId: untouched.id, description: 'other' });
+      const [tagX, tagY] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['x', 'x/y'] });
+      const assetIds = [withLock.id, withoutExif.id];
+      const getExif = async (assetId: string) => {
+        const exif = await ctx.database
+          .selectFrom('asset_exif')
+          .select(['description', 'lockedProperties', 'tags'])
+          .where('assetId', '=', assetId)
+          .executeTakeFirstOrThrow();
+        return { ...exif, lockedProperties: exif.lockedProperties?.toSorted(), tags: exif.tags?.toSorted() };
+      };
+
+      await sut.bulkTagAssets(auth, { tagIds: [tagX.id, tagY.id], assetIds });
+
+      await expect(getExif(withLock.id)).resolves.toEqual({
+        description: 'note',
+        lockedProperties: ['description', 'tags'],
+        tags: ['x', 'x/y'],
+      });
+      await expect(getExif(withoutExif.id)).resolves.toEqual({
+        description: '',
+        lockedProperties: ['tags'],
+        tags: ['x', 'x/y'],
+      });
+      await expect(getExif(untouched.id)).resolves.toEqual(
+        expect.objectContaining({ description: 'other', tags: undefined }),
+      );
+
+      await sut.bulkUntagAssets(auth, { tagIds: [tagX.id, tagY.id], assetIds });
+
+      await expect(getExif(withLock.id)).resolves.toEqual(expect.objectContaining({ tags: [] }));
+    });
+
+    it('should wait for another writer and keep both changes', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const assetIds: string[] = [];
+      for (let index = 0; index < 3; index++) {
+        const { asset } = await ctx.newAsset({ ownerId: user.id });
+        await ctx.newExif({ assetId: asset.id, description: 'original' });
+        assetIds.push(asset.id);
+      }
+      const [tagX, tagY] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['x', 'y'] });
+
+      let request: Promise<unknown> | undefined;
+      await ctx.database.transaction().execute(async (tx) => {
+        await tx.updateTable('asset_exif').set({ description: 'edited' }).where('assetId', '=', assetIds[1]).execute();
+        request = sut.bulkTagAssets(auth, { tagIds: [tagX.id], assetIds });
+        await vi.waitFor(async () => {
+          const { tags } = await ctx.database
+            .selectFrom('asset_exif')
+            .select('tags')
+            .where('assetId', '=', assetIds[2])
+            .executeTakeFirstOrThrow();
+          expect(tags).toEqual(['x']);
+        });
+        await tx.insertInto('tag_asset').values({ tagId: tagY.id, assetId: assetIds[1] }).execute();
+      });
+      await request;
+
+      const { description, tags } = await ctx.database
+        .selectFrom('asset_exif')
+        .select(['description', 'tags'])
+        .where('assetId', '=', assetIds[1])
+        .executeTakeFirstOrThrow();
+      expect(description).toBe('edited');
+      expect(tags?.toSorted()).toEqual(['x', 'y']);
+    });
+
     it('should tag and untag more pairs than fit in one query', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(EventRepository).emit.mockResolvedValue();

@@ -717,3 +717,50 @@ from
   "asset"
 where
   "asset"."id" = $1
+
+-- AssetRepository.updateExifTags
+begin
+insert into
+  "asset_exif" ("assetId")
+select
+  "asset"."id"
+from
+  "asset"
+  left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+where
+  "asset"."id" = any ($1::uuid[])
+  and "asset_exif"."assetId" is null
+order by
+  "asset"."id"
+on conflict do nothing
+select
+  "assetId"
+from
+  "asset_exif"
+where
+  "assetId" = any ($1::uuid[])
+for update
+  skip locked
+update "asset_exif"
+set
+  "tags" = array(
+    (
+      select
+        "tag"."value"
+      from
+        "tag"
+        inner join "tag_asset" on "tag"."id" = "tag_asset"."tagId"
+      where
+        "tag_asset"."assetId" = "asset_exif"."assetId"
+    )
+  ),
+  "lockedProperties" = nullif(
+    array(
+      select distinct
+        unnest("asset_exif"."lockedProperties" || $1)
+    ),
+    '{}'
+  )
+where
+  "assetId" = any ($2::uuid[])
+commit

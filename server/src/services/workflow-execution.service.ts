@@ -44,7 +44,7 @@ type ExecuteOptions<T extends WorkflowType> = {
   write: (auth: AuthDto, changes: WorkflowChanges<T>) => Promise<void>;
 };
 
-type AssetTrigger = { userId: string; assetId: string; trigger: WorkflowTrigger };
+type AssetTrigger = { userId: string; assetIds: string[]; trigger: WorkflowTrigger };
 
 type HostContext = {
   allowedHosts: string[];
@@ -302,7 +302,7 @@ export class WorkflowExecutionService extends BaseService {
 
   @OnEvent({ name: 'AssetCreate' })
   onAssetCreate({ asset: { ownerId: userId, id: assetId } }: ArgOf<'AssetCreate'>) {
-    return this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetCreate });
+    return this.onAssetTrigger({ userId, assetIds: [assetId], trigger: WorkflowTrigger.AssetCreate });
   }
 
   @OnEvent({ name: 'AssetMetadataExtracted' })
@@ -313,26 +313,28 @@ export class WorkflowExecutionService extends BaseService {
       return;
     }
 
-    return this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetMetadataExtraction });
+    return this.onAssetTrigger({ userId, assetIds: [assetId], trigger: WorkflowTrigger.AssetMetadataExtraction });
   }
 
   @OnEvent({ name: 'AssetOcrExtracted' })
   onAssetOcrExtracted({ userId, assetId }: ArgOf<'AssetOcrExtracted'>) {
-    return this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetOcrExtraction });
+    return this.onAssetTrigger({ userId, assetIds: [assetId], trigger: WorkflowTrigger.AssetOcrExtraction });
   }
 
   @OnEvent({ name: 'AssetTag' })
-  onAssetTagged({ assetId, userId }: ArgOf<'AssetTag'>) {
-    return this.onAssetTrigger({ userId, assetId, trigger: WorkflowTrigger.AssetTagged });
+  onAssetTagged({ assetIds, userId }: ArgOf<'AssetTag'>) {
+    return this.onAssetTrigger({ userId, assetIds, trigger: WorkflowTrigger.AssetTagged });
   }
 
-  private async onAssetTrigger({ userId, assetId, trigger }: AssetTrigger) {
+  private async onAssetTrigger({ userId, assetIds, trigger }: AssetTrigger) {
     const items = await this.workflowRepository.search({ userId, trigger });
     await this.jobRepository.queueAll(
-      items.map((workflow) => ({
-        name: JobName.WorkflowAssetTrigger,
-        data: { workflowId: workflow.id, assetId, trigger },
-      })),
+      assetIds.flatMap((assetId) =>
+        items.map((workflow) => ({
+          name: JobName.WorkflowAssetTrigger as const,
+          data: { workflowId: workflow.id, assetId, trigger },
+        })),
+      ),
     );
   }
 

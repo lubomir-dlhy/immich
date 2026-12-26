@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Insertable } from 'kysely';
+import { chunk } from 'lodash-es';
+import { JOBS_ASSET_PAGINATION_SIZE } from 'src/constants.js';
 import { OnJob } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
@@ -113,9 +115,9 @@ export class TagService extends BaseService {
 
     const results = await this.tagRepository.upsertAssetIds(toTagAssets(tagIds, assetIds));
     const changedAssetIds = new Set(results.map((item) => item.assetId));
-    for (const assetId of changedAssetIds) {
-      await this.updateTags(assetId);
-      await this.eventRepository.emit('AssetTag', { assetId, userId: auth.user.id });
+    for (const assetIds of chunk([...changedAssetIds], JOBS_ASSET_PAGINATION_SIZE)) {
+      await this.updateTags(assetIds);
+      await this.eventRepository.emit('AssetTag', { assetIds, userId: auth.user.id });
     }
 
     if (changedAssetIds.size > 0) {
@@ -133,9 +135,9 @@ export class TagService extends BaseService {
 
     const results = await this.tagRepository.deleteAssetIds([...tagIds], [...assetIds]);
     const changedAssetIds = new Set(results.map((item) => item.assetId));
-    for (const assetId of changedAssetIds) {
-      await this.updateTags(assetId);
-      await this.eventRepository.emit('AssetUntag', { assetId });
+    for (const assetIds of chunk([...changedAssetIds], JOBS_ASSET_PAGINATION_SIZE)) {
+      await this.updateTags(assetIds);
+      await this.eventRepository.emit('AssetUntag', { assetIds });
     }
 
     if (changedAssetIds.size > 0) {
@@ -154,16 +156,13 @@ export class TagService extends BaseService {
       { parentId: id, assetIds: dto.ids, permission: Permission.AssetUpdate },
     );
 
-    for (const { id: assetId, success } of results) {
-      if (!success) {
-        continue;
-      }
-
-      await this.updateTags(assetId);
-      await this.eventRepository.emit('AssetTag', { assetId, userId: auth.user.id });
+    const changedAssetIds = results.filter(({ success }) => success).map(({ id }) => id);
+    for (const assetIds of chunk(changedAssetIds, JOBS_ASSET_PAGINATION_SIZE)) {
+      await this.updateTags(assetIds);
+      await this.eventRepository.emit('AssetTag', { assetIds, userId: auth.user.id });
     }
 
-    if (results.some(({ success }) => success)) {
+    if (changedAssetIds.length > 0) {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
     }
 
@@ -179,16 +178,13 @@ export class TagService extends BaseService {
       { parentId: id, assetIds: dto.ids, canAlwaysRemove: Permission.TagDelete },
     );
 
-    for (const { id: assetId, success } of results) {
-      if (!success) {
-        continue;
-      }
-
-      await this.updateTags(assetId);
-      await this.eventRepository.emit('AssetUntag', { assetId });
+    const changedAssetIds = results.filter(({ success }) => success).map(({ id }) => id);
+    for (const assetIds of chunk(changedAssetIds, JOBS_ASSET_PAGINATION_SIZE)) {
+      await this.updateTags(assetIds);
+      await this.eventRepository.emit('AssetUntag', { assetIds });
     }
 
-    if (results.some(({ success }) => success)) {
+    if (changedAssetIds.length > 0) {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
     }
 
@@ -205,7 +201,23 @@ export class TagService extends BaseService {
     return findOrFail(() => this.tagRepository.get(id), 'Tag');
   }
 
-  private async updateTags(assetId: string) {
+  private async updateTags(assetIds: string[]) {
+    if (assetIds.length === 1) {
+      return this.updateAssetTags(assetIds[0]);
+    }
+
+    let pendingIds = assetIds;
+    while (pendingIds.length > 0) {
+      const updatedIds = new Set(await this.assetRepository.updateExifTags(pendingIds, { skipLocked: true }));
+      const [lockedId, ...otherIds] = pendingIds.filter((id) => !updatedIds.has(id));
+      if (lockedId) {
+        await this.assetRepository.updateExifTags([lockedId], { skipLocked: false });
+      }
+      pendingIds = otherIds;
+    }
+  }
+
+  private async updateAssetTags(assetId: string) {
     const { tags } = await this.assetRepository.getForUpdateTags(assetId);
     await this.assetRepository.upsertExif({
       exif: updateLockedColumns({ assetId, tags: tags.map(({ value }) => value) }),
@@ -218,8 +230,8 @@ export class TagService extends BaseService {
       return;
     }
 
-    for (const assetId of assetIds) {
-      await this.updateTags(assetId);
+    for (const ids of chunk(assetIds, JOBS_ASSET_PAGINATION_SIZE)) {
+      await this.updateTags(ids);
     }
 
     await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));

@@ -55,8 +55,8 @@ type EventMap = {
 
   // asset events
   AssetCreate: [{ asset: Pick<Asset, 'id' | 'ownerId'>; file?: UploadFile }];
-  AssetTag: [{ assetId: string; userId: string }];
-  AssetUntag: [{ assetId: string }];
+  AssetTag: [{ assetIds: string[]; userId: string }];
+  AssetUntag: [{ assetIds: string[] }];
   AssetHide: [{ assetId: string; userId: string }];
   AssetShow: [{ assetId: string; userId: string }];
   AssetTrash: [{ assetId: string; userId: string }];
