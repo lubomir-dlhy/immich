@@ -9,6 +9,8 @@ type AssetMultiSelectOptions = {
 };
 export class AssetMultiSelectManager {
   #selectedMap = new SvelteMap<string, TimelineAsset>();
+  #selectAllController?: AbortController;
+  #userId = $derived(authManager.authenticated ? authManager.user.id : undefined);
 
   selectAll = $state(false);
   startAsset = $state<TimelineAsset | null>(null);
@@ -20,16 +22,18 @@ export class AssetMultiSelectManager {
   selectionActive = $derived(this.#selectedMap.size > 0);
 
   assets = $derived(Array.from(this.#selectedMap.values()));
-  ownedAssets = $derived(
-    authManager.authenticated ? this.assets.filter((asset) => asset.ownerId === authManager.user.id) : this.assets,
-  );
+  ownedAssets = $derived.by(() => {
+    const userId = this.#userId;
+    return userId === undefined ? this.assets : this.assets.filter((asset) => asset.ownerId === userId);
+  });
 
   isAllTrashed = $derived(this.assets.every((asset) => asset.isTrashed));
   isAllArchived = $derived(this.assets.every((asset) => asset.visibility === AssetVisibility.Archive));
   isAllFavorite = $derived(this.assets.every((asset) => asset.isFavorite));
-  isAllUserOwned = $derived(
-    authManager.authenticated && this.assets.every((asset) => asset.ownerId === authManager.user.id),
-  );
+  isAllUserOwned = $derived.by(() => {
+    const userId = this.#userId;
+    return userId !== undefined && this.assets.every((asset) => asset.ownerId === userId);
+  });
 
   #unsubscribe?: () => void;
 
@@ -92,7 +96,16 @@ export class AssetMultiSelectManager {
     this.candidates = [];
   }
 
+  startSelectAll() {
+    this.#selectAllController?.abort();
+    this.#selectAllController = new AbortController();
+    this.selectAll = true;
+    return this.#selectAllController.signal;
+  }
+
   clear() {
+    this.#selectAllController?.abort();
+    this.#selectAllController = undefined;
     this.selectAll = false;
 
     // Multi-selection

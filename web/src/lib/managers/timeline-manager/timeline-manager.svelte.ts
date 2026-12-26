@@ -411,7 +411,7 @@ export class TimelineManager extends VirtualScrollManager {
     this.scrubberTimelineHeight = this.totalViewerHeight;
   }
 
-  async loadTimelineMonth(yearMonth: TimelineYearMonth, options?: { cancelable: boolean }): Promise<void> {
+  async loadTimelineMonth(yearMonth: TimelineYearMonth, options?: { cancelable: boolean }) {
     const cancelable = options?.cancelable ?? true;
     const timelineMonth = getTimelineMonthByDate(this, yearMonth);
     if (!timelineMonth) {
@@ -429,6 +429,7 @@ export class TimelineManager extends VirtualScrollManager {
       updateGeometry(this, timelineMonth, { invalidateHeight: false });
       this.updateViewportProximities();
     }
+    return executionStatus;
   }
 
   upsertAssets(assets: TimelineAsset[]) {
