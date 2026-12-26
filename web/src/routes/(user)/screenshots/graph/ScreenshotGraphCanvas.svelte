@@ -367,7 +367,7 @@
       .map((node) => {
         const [x, y] = transform.apply([node.x, node.y + getVisualRadius(node)]);
         const [fontSize, fontWeight] = node.parentId ? [12, 500] : [14, 600];
-        return { id: node.id, text: node.name, x, y: y + 3, fontSize, fontWeight, opacity: 1 };
+        return { id: node.id, text: `${node.name} · ${node.count}`, x, y: y + 3, fontSize, fontWeight, opacity: 1 };
       });
 
   const getClusterLabels = (): Label[] => {
@@ -388,7 +388,7 @@
       }
       labels.push({
         id: node.id,
-        text: node.name,
+        text: `${node.name} · ${node.count}`,
         x: labelX,
         y: labelY,
         fontSize: 13,

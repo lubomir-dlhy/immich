@@ -4,6 +4,7 @@ import {
   matchesScreenshotFilter,
   parseScreenshotFilter,
   patchScreenshotData,
+  revealInStrip,
   sortTopicsAsTree,
   toScreenshotLink,
   toScreenshotLinks,
@@ -171,5 +172,34 @@ describe('screenshot cache updates', () => {
       ScreenshotState.Inbox,
     );
     expect(undone).toEqual(overview);
+  });
+});
+
+describe('revealInStrip', () => {
+  const createStrip = () => {
+    const strip = document.createElement('div');
+    strip.style.cssText = 'display: flex; width: 300px; overflow-x: auto';
+    const items = Array.from({ length: 10 }, () => {
+      const item = document.createElement('div');
+      item.style.cssText = 'flex: 0 0 100px; height: 20px';
+      return item;
+    });
+    strip.append(...items);
+    document.body.append(strip);
+    return { strip, items };
+  };
+
+  it('scrolls to an item outside the visible part', () => {
+    const { strip, items } = createStrip();
+    revealInStrip(items[6]);
+    expect(strip.scrollLeft).toBe(500);
+    strip.remove();
+  });
+
+  it('leaves the strip alone when the item is visible', () => {
+    const { strip, items } = createStrip();
+    revealInStrip(items[1]);
+    expect(strip.scrollLeft).toBe(0);
+    strip.remove();
   });
 });

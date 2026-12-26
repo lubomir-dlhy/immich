@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenshotImage from '#lib/components/screenshots/ScreenshotImage.svelte';
+  import ScreenshotKindBadge from '#lib/components/screenshots/ScreenshotKindBadge.svelte';
   import { getScreenshotActions } from '#lib/services/screenshot.service.ts';
   import { type ScreenshotResponseDto } from '@immich/sdk';
   import { ActionButton } from '@immich/ui';
@@ -17,7 +18,7 @@
 </script>
 
 <article
-  class="flex gap-3 overflow-hidden rounded-2xl border border-light-200 bg-light p-2"
+  class="flex gap-3 overflow-hidden rounded-2xl border border-light-200 bg-light p-2 transition-shadow hover:shadow-md"
   aria-label={title}
   data-testid="screenshot-review-card"
 >
@@ -31,7 +32,13 @@
   </button>
 
   <div class="flex min-w-0 grow flex-col py-1 pe-1">
-    <p class="line-clamp-2 text-sm/snug font-medium text-dark">{title}</p>
+    <div class="flex items-center gap-2">
+      <ScreenshotKindBadge kind={screenshot.kind} variant="subtle" />
+      {#each screenshot.topics.slice(0, 1) as topic (topic.id)}
+        <span class="truncate text-xs text-light-600">{topic.icon || '🗂️'} {topic.name}</span>
+      {/each}
+    </div>
+    <p class="mt-2 line-clamp-2 text-sm/snug font-medium text-dark">{title}</p>
     {#if screenshot.summary}
       <p class="mt-1 line-clamp-2 text-xs/relaxed text-light-600">{screenshot.summary}</p>
     {/if}

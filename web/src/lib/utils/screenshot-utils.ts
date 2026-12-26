@@ -28,18 +28,17 @@ export const parseScreenshotFilter = (searchParams: Pick<URLSearchParams, 'get'>
   };
 };
 
-const defaultGraphStates = [ScreenshotState.Inbox, ScreenshotState.Later, ScreenshotState.Done];
-
-export const parseScreenshotStates = (value: string | null): ReadonlySet<ScreenshotState> =>
-  new Set(
-    value === null
-      ? defaultGraphStates
-      : value.split(',').filter((state): state is ScreenshotState => screenshotStates.has(state)),
-  );
-
-export const formatScreenshotStates = (states: ReadonlySet<ScreenshotState>) => {
-  const isDefault = states.size === defaultGraphStates.length && defaultGraphStates.every((state) => states.has(state));
-  return isDefault ? undefined : [...states].join(',') || 'none';
+/** Scrolls a horizontal strip just enough to show the item. */
+export const revealInStrip = (item: HTMLElement) => {
+  const strip = item.parentElement;
+  if (!strip) {
+    return;
+  }
+  const stripBox = strip.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  if (itemBox.left < stripBox.left || itemBox.right > stripBox.right) {
+    strip.scrollBy({ left: itemBox.left - stripBox.left - (stripBox.width - itemBox.width) / 2 });
+  }
 };
 
 export const matchesScreenshotFilter = (

@@ -29,7 +29,9 @@ import {
   mdiCellphoneScreenshot,
   mdiCheck,
   mdiDeleteOutline,
+  mdiEmoticonOutline,
   mdiFileTreeOutline,
+  mdiFolderMoveOutline,
   mdiImageRemoveOutline,
   mdiInboxArrowDownOutline,
   mdiPencilOutline,
@@ -210,9 +212,15 @@ export const getScreenshotTopicActions = (
   topics: ScreenshotTopicResponseDto[],
   { onDelete }: { onDelete?: () => void } = {},
 ) => {
-  const Edit: ActionItem = {
-    title: $t('edit_screenshot_topic'),
+  const Rename: ActionItem = {
+    title: $t('rename'),
     icon: mdiPencilOutline,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
+  };
+
+  const ChangeIcon: ActionItem = {
+    title: $t('change_icon'),
+    icon: mdiEmoticonOutline,
     onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
   };
 
@@ -221,6 +229,12 @@ export const getScreenshotTopicActions = (
     icon: mdiFileTreeOutline,
     $if: () => !topic.parentId,
     onAction: () => modalManager.show(ScreenshotTopicEditModal, { parentId: topic.id }),
+  };
+
+  const Move: ActionItem = {
+    title: $t('move_to'),
+    icon: mdiFolderMoveOutline,
+    onAction: () => modalManager.show(ScreenshotTopicEditModal, { topic }),
   };
 
   const SortIntoSubtopics: ActionItem = {
@@ -233,7 +247,6 @@ export const getScreenshotTopicActions = (
           title: $t('sort_into_subtopics'),
           prompt: $t('sort_into_subtopics_prompt', { values: { name: topic.name, count: topic.count } }),
           confirmText: $t('sort_into_subtopics_confirm'),
-          confirmColor: 'primary',
         },
       }),
   };
@@ -266,7 +279,7 @@ export const getScreenshotTopicActions = (
       }),
   };
 
-  return { Edit, AddSubtopic, SortIntoSubtopics, Merge, Delete };
+  return { Rename, ChangeIcon, AddSubtopic, Move, SortIntoSubtopics, Merge, Delete };
 };
 
 export const getScreenshotTopicListActions = ($t: MessageFormatter) => {

@@ -44,6 +44,11 @@
   });
 
   const position = $derived(screenshot ? screenshots.findIndex(({ assetId }) => assetId === screenshot.assetId) : -1);
+  const shortcuts = $derived([
+    { keys: ['F'], label: $t('search') },
+    { keys: ['←', '→'], label: $t('screenshot_graph_browse') },
+    { keys: ['Esc'], label: $t('back') },
+  ]);
   const matchCount = $derived($t('screenshot_graph_match_count', { values: { count: screenshots.length } }));
   const listedTopics = $derived.by(() => {
     if (topic) {
@@ -148,7 +153,19 @@
         {matchCount}
       </h2>
     {:else}
-      <p class="px-2 text-sm text-light-600">{$t('screenshot_graph_hint')}</p>
+      <div class="flex flex-col gap-2 rounded-xl bg-light-100 p-3 text-sm text-light-700">
+        <p>{$t('screenshot_graph_hint')}</p>
+        <p class="hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs lg:flex">
+          {#each shortcuts as { keys, label } (label)}
+            <span class="flex items-center gap-1">
+              {#each keys as key (key)}
+                <kbd class="min-w-5 rounded-sm border border-light-300 bg-light px-1 text-center font-sans">{key}</kbd>
+              {/each}
+              {label}
+            </span>
+          {/each}
+        </p>
+      </div>
     {/if}
 
     {#if listedTopics.length > 0}
