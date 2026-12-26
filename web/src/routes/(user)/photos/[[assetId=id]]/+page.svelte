@@ -72,6 +72,7 @@
       alt: $t('memory_lane_title', { values: { title: $getAltText(toTimelineAsset(memory.assets[0])) } }),
       src: getAssetMediaUrl({ id: memory.assets[0].id }),
       type: memory.type,
+      preload: true,
     })),
   );
 </script>
