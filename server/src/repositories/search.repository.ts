@@ -29,6 +29,12 @@ import {
 } from 'src/utils/database.js';
 import { paginationHelper, type CursorPaginationOptions } from 'src/utils/pagination.js';
 import { MetadataCursor, SmartCursor } from 'src/utils/search-cursor.js';
+import {
+  getSharedAlbumScope,
+  getSharedAlbumScopeLegacy,
+  prepareSmartSearch,
+  smartSearchOrder,
+} from 'src/utils/shared-album-smart-search.js';
 
 export interface SearchAssetIdOptions {
   checksum?: Buffer;
@@ -346,11 +352,12 @@ export class SearchRepository {
   })
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+      const candidates = await prepareSmartSearch(trx, getSharedAlbumScopeLegacy(options));
       const items = await searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
-        .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
+        .$if(!!candidates, (qb) => qb.where('asset.id', '=', candidates!))
+        .orderBy(smartSearchOrder(sql`smart_search.embedding <=> ${options.embedding}`, !!candidates))
         .limit(pagination.size + 1)
         .offset((pagination.page - 1) * pagination.size)
         .execute();
@@ -616,15 +623,16 @@ export class SearchRepository {
   ) {
     const { cursor } = pagination;
     return this.db.transaction().execute(async (trx) => {
-      await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+      const candidates = await prepareSmartSearch(trx, getSharedAlbumScope(options, scope));
       const distance = sql<number>`smart_search.embedding <=> ${options.embedding}`;
       const items = await searchAssetBuilder(trx, options, scope)
         .select(columns.searchAsset)
         .select(distance.as('distance'))
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
         .$if(!!cursor, (qb) => qb.where(distance, '>', cursor!.distance))
+        .$if(!!candidates, (qb) => qb.where('asset.id', '=', candidates!))
         // no id tie-break: a secondary sort key keeps the query from using the vector index
-        .orderBy(distance)
+        .orderBy(smartSearchOrder(distance, !!candidates))
         .limit(pagination.take + 1)
         .execute();
       return paginationHelper(items, pagination.take);
