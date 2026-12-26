@@ -40,6 +40,9 @@ const sighting = {
   },
 };
 
+const savedFramesFolder =
+  '/data/thumbs/40000000-0000-4000-8000-000000000001/20/00/.20000000-0000-4000-8000-000000000001_pet-frames';
+
 const imageAsset = (pets: object[] = []) =>
   ({
     id: sighting.assetId,
@@ -198,6 +201,7 @@ describe(PetService.name, () => {
     const frame = Buffer.from('video-frame');
     mocks.pet.getSightingThumbnailSource.mockResolvedValue({
       assetId: sighting.assetId,
+      ownerId: sighting.asset.ownerId,
       type: AssetType.Video,
       originalPath: '/videos/dogs.mp4',
       frameTimestampMs: 20_000,
@@ -209,6 +213,57 @@ describe(PetService.name, () => {
       sut.getSightingThumbnail({ user: { id: sighting.asset.ownerId } } as never, sighting.id),
     ).resolves.toEqual(frame);
     expect(mocks.media.extractVideoFrame).toHaveBeenCalledWith('/videos/dogs.mp4', 20_000);
+  });
+
+  it('checks access to a pet sighting before reading its saved frame', async () => {
+    mocks.pet.getSightingThumbnailSource.mockResolvedValue({
+      assetId: sighting.assetId,
+      ownerId: sighting.asset.ownerId,
+      type: AssetType.Video,
+      originalPath: '/videos/dogs.mp4',
+      frameTimestampMs: 20_000,
+    });
+
+    await expect(
+      sut.getSightingThumbnail({ user: { id: '40000000-0000-4000-8000-000000000002' } } as never, sighting.id),
+    ).rejects.toThrow('Not found or no asset.read access');
+
+    expect(mocks.storage.checkFileExists).not.toHaveBeenCalled();
+    expect(mocks.storage.readFile).not.toHaveBeenCalled();
+    expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+  });
+
+  it('does not extract or save a frame for a pet with a photo', async () => {
+    mocks.pet.getPetFeature.mockResolvedValue({
+      assetId: sighting.assetId,
+      ownerId: sighting.asset.ownerId,
+      type: AssetType.Image,
+      originalPath: '/photos/dog.jpg',
+      frameTimestampMs: 0,
+    });
+
+    await expect(
+      sut.getThumbnail({ user: { id: sighting.asset.ownerId } } as never, '60000000-0000-4000-8000-000000000001'),
+    ).rejects.toThrow('Video pet thumbnail not found');
+
+    expect(mocks.storage.checkFileExists).not.toHaveBeenCalled();
+    expect(mocks.media.extractVideoFrame).not.toHaveBeenCalled();
+  });
+
+  it('deletes the saved video frames when the asset is deleted', async () => {
+    await sut.onAssetDelete({ assetId: sighting.assetId, userId: sighting.asset.ownerId });
+
+    expect(mocks.storage.unlinkDir).toHaveBeenCalledWith(savedFramesFolder, { recursive: true, force: true });
+  });
+
+  it('deletes the saved video frames after detecting pets again', async () => {
+    mocks.pet.getAssetForDetection.mockResolvedValue(videoAsset(1000));
+    mocks.media.extractVideoFrame.mockResolvedValue(Buffer.from('frame'));
+    mocks.machineLearning.detectPets.mockResolvedValue({ imageWidth: 1000, imageHeight: 800, pets: [] });
+
+    await expect(sut.handleDetectPets({ id: sighting.assetId })).resolves.toBe(JobStatus.Success);
+
+    expect(mocks.storage.unlinkDir).toHaveBeenCalledWith(savedFramesFolder, { recursive: true, force: true });
   });
 
   it('removes only the current users identity from a pet sighting', async () => {

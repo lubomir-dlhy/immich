@@ -954,7 +954,7 @@ export class PetRepository {
       .selectFrom('pet')
       .innerJoin('asset_pet', 'asset_pet.id', 'pet.featurePetAssetId')
       .innerJoin('asset', 'asset.id', 'asset_pet.assetId')
-      .select(['asset.type', 'asset.originalPath', 'asset_pet.frameTimestampMs'])
+      .select(['asset_pet.assetId', 'asset_pet.frameTimestampMs', 'asset.type', 'asset.originalPath', 'asset.ownerId'])
       .where('pet.ownerId', '=', ownerId)
       .where('pet.id', '=', id)
       .where('asset_pet.isRejected', '=', false)
@@ -965,7 +965,7 @@ export class PetRepository {
     return this.db
       .selectFrom('asset_pet')
       .innerJoin('asset', 'asset.id', 'asset_pet.assetId')
-      .select(['asset_pet.assetId', 'asset_pet.frameTimestampMs', 'asset.type', 'asset.originalPath'])
+      .select(['asset_pet.assetId', 'asset_pet.frameTimestampMs', 'asset.type', 'asset.originalPath', 'asset.ownerId'])
       .where('asset_pet.id', '=', id)
       .executeTakeFirst();
   }

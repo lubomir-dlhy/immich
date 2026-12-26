@@ -34,6 +34,7 @@ import { PetSearchTable } from 'src/schema/tables/pet-search.table.js';
 import { BaseService } from 'src/services/base.service.js';
 import { type JobOf } from 'src/types.js';
 import { batched, isPetRecognitionEnabled } from 'src/utils/misc.js';
+import { PetVideoFrames } from 'src/utils/pet-video-frames.js';
 
 const PET_VIDEO_FRAME_INTERVAL_MS = 1000;
 const PET_VIDEO_MAX_FRAMES = 120;
@@ -185,6 +186,18 @@ const getPetVideoFrameTimes = (durationMs: number | null): number[] => {
 export class PetService extends BaseService {
   private readonly videoDetectionLock = new AsyncLock();
   private readonly recognitionLock = new AsyncLock();
+  private readonly videoFrames = new PetVideoFrames({
+    asset: this.assetRepository,
+    crypto: this.cryptoRepository,
+    logger: this.logger,
+    media: this.mediaRepository,
+    storage: this.storageRepository,
+  });
+
+  @OnEvent({ name: 'AssetDelete' })
+  async onAssetDelete({ assetId, userId }: ArgOf<'AssetDelete'>): Promise<void> {
+    await this.videoFrames.deleteAll({ assetId, ownerId: userId });
+  }
 
   @OnEvent({ name: 'SharedAssetAccessChanged' })
   async onSharedPetAccessChanged({ action, ...options }: ArgOf<'SharedAssetAccessChanged'>): Promise<void> {
@@ -255,7 +268,7 @@ export class PetService extends BaseService {
       throw new NotFoundException('Video pet thumbnail not found');
     }
 
-    return this.mediaRepository.extractVideoFrame(feature.originalPath, feature.frameTimestampMs);
+    return this.videoFrames.get(feature);
   }
 
   async getSightingThumbnail(auth: AuthDto, id: string): Promise<Buffer> {
@@ -269,7 +282,7 @@ export class PetService extends BaseService {
       throw new BadRequestException('Pet sighting thumbnail is only available for videos');
     }
 
-    return this.mediaRepository.extractVideoFrame(sighting.originalPath, sighting.frameTimestampMs);
+    return this.videoFrames.get(sighting);
   }
 
   async getById(auth: AuthDto, id: string): Promise<PetResponseDto> {
@@ -471,7 +484,7 @@ export class PetService extends BaseService {
 
     const recognitionInput =
       asset.type === AssetType.Video && dto.frameTimestampMs !== undefined
-        ? await this.mediaRepository.extractVideoFrame(asset.originalPath, dto.frameTimestampMs)
+        ? await this.videoFrames.extract(asset.originalPath, dto.frameTimestampMs)
         : preview.path;
     const result = await this.machineLearningRepository.recognizePetRegion(
       recognitionInput,
@@ -846,6 +859,9 @@ export class PetService extends BaseService {
         embeddings.filter(({ petAssetId }) => !matchedIds.has(petAssetId)),
         [...unmatched].map(({ id }) => id),
       );
+      if (asset.type === AssetType.Video) {
+        await this.videoFrames.deleteAll({ assetId: id, ownerId: asset.ownerId });
+      }
       await this.assetRepository.upsertJobStatus({ assetId: id, petsRecognizedAt: new Date() });
       this.websocketRepository.clientSend('on_pet_update', asset.ownerId, {
         assetId: id,
