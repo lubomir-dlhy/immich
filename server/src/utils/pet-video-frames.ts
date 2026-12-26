@@ -57,7 +57,9 @@ export class PetVideoFrames {
     if (this.active < MAX_CONCURRENT_EXTRACTIONS) {
       this.active++;
     } else {
-      await new Promise<void>((resolve) => this.waiting.push(resolve));
+      await new Promise<void>((resolve) => {
+        this.waiting.push(resolve);
+      });
     }
 
     let isHeld = true;

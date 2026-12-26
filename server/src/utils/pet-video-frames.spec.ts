@@ -1,6 +1,7 @@
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Mock } from 'vitest';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -17,7 +18,7 @@ describe(PetVideoFrames.name, () => {
   let originalPath: string;
   let framesFolder: string;
   let storage: StorageRepository;
-  let extractVideoFrame: ReturnType<typeof vi.fn>;
+  let extractVideoFrame: Mock<(input: string, timestampMs: number) => Promise<Buffer>>;
   let getById: ReturnType<typeof vi.fn>;
   let warn: ReturnType<typeof vi.fn>;
   let id: number;
@@ -45,7 +46,9 @@ describe(PetVideoFrames.name, () => {
     originalPath = join(root, 'video.mp4');
     framesFolder = join(root, 'thumbs', ownerId, 'ab', 'cd', `.${assetId}_pet-frames`);
     await writeFile(originalPath, 'video');
-    storage = new StorageRepository(automock(LoggingRepository, { args: [undefined, { getEnv: () => ({}) }], strict: false }));
+    storage = new StorageRepository(
+      automock(LoggingRepository, { args: [undefined, { getEnv: () => ({}) }], strict: false }),
+    );
     extractVideoFrame = vi.fn((_: string, timestampMs: number) => Promise.resolve(jpeg(`frame-${timestampMs}`)));
     getById = vi.fn().mockResolvedValue({ id: assetId });
     warn = vi.fn();
@@ -105,8 +108,8 @@ describe(PetVideoFrames.name, () => {
 
   it('should let others continue when an extraction hangs', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    extractVideoFrame.mockImplementationOnce(() => new Promise(() => {}));
-    extractVideoFrame.mockImplementationOnce(() => new Promise(() => {}));
+    const { promise: hanging } = Promise.withResolvers<Buffer>();
+    extractVideoFrame.mockReturnValueOnce(hanging).mockReturnValueOnce(hanging);
     const sut = create();
     void sut.extract(originalPath, 0);
     void sut.extract(originalPath, 1);
