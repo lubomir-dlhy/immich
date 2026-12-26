@@ -21,13 +21,12 @@
     TimelineManagerOptions,
     ViewportTopMonth,
   } from '#lib/managers/timeline-manager/types.ts';
-  import { assetsSnapshot } from '#lib/managers/timeline-manager/utils.svelte.ts';
   import { getAssetInfoQuery } from '#lib/queries/asset.query.ts';
   import { queryClient } from '#lib/queries/client.ts';
   import { keyboardManager } from '#lib/stores/keyboard-manager.svelte.ts';
   import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
   import { isAssetViewerRoute, navigate } from '#lib/utils/navigation.ts';
-  import { getTimes, toTimelineAsset, type ScrubberListener } from '#lib/utils/timeline-util.ts';
+  import { getOrderingDate, getTimes, toTimelineAsset, type ScrubberListener } from '#lib/utils/timeline-util.ts';
   import {
     type AlbumResponseDto,
     type AssetResponseDto,
@@ -402,11 +401,11 @@
 
   let lastAssetMouseEvent: TimelineAsset | null = $state(null);
 
-  const handleSelectAssetCandidates = (asset: TimelineAsset | null) => {
-    if (asset) {
-      void selectAssetCandidates(asset);
-    }
-    lastAssetMouseEvent = asset;
+  let candidatesRequest = 0;
+
+  const clearCandidates = () => {
+    candidatesRequest++;
+    assetInteraction.clearCandidates();
   };
 
   const handleGroupSelect = (timelineDay: TimelineDay, assets: TimelineAsset[]) => {
@@ -442,13 +441,20 @@
       }
       assetInteraction.removeAssetFromMultiselectGroup(asset.id);
     } else {
+      const endMonths = [assetInteraction.startAsset, asset].map(
+        (end) => end && timelineManager.getTimelineMonthByAssetId(end.id)?.yearMonth,
+      );
+      const isInEndMonth = (candidate: TimelineAsset) => {
+        const { year, month } = getOrderingDate(candidate, timelineManager.getOrderBy());
+        return endMonths.some((end) => end?.year === year && end.month === month);
+      };
       for (const candidate of assetInteraction.candidates) {
-        handleSelectAsset(candidate);
+        handleSelectAsset(isInEndMonth(candidate) ? $state.snapshot(candidate) : candidate);
       }
       handleSelectAsset(asset);
     }
 
-    assetInteraction.clearCandidates();
+    clearCandidates();
 
     if (assetInteraction.startAsset && rangeSelection) {
       const startBucket = timelineManager.getTimelineMonthByAssetId(assetInteraction.startAsset.id);
@@ -511,19 +517,22 @@
       return;
     }
 
-    const assets = assetsSnapshot(await timelineManager.retrieveRange(startAsset, endAsset));
-    assetInteraction.setAssetSelectionCandidates(assets);
+    const request = ++candidatesRequest;
+    const assets = await timelineManager.retrieveRange(startAsset, endAsset);
+    if (request === candidatesRequest && startAsset === assetInteraction.startAsset) {
+      assetInteraction.setAssetSelectionCandidates(assets);
+    }
   };
 
   $effect(() => {
     if (!lastAssetMouseEvent) {
-      assetInteraction.clearCandidates();
+      clearCandidates();
     }
   });
 
   $effect(() => {
     if (!keyboardManager.shift) {
-      assetInteraction.clearCandidates();
+      clearCandidates();
     }
   });
 
@@ -708,7 +717,7 @@
                   }
                   void onSelectAssets(asset);
                 }}
-                onMouseEvent={() => handleSelectAssetCandidates(asset)}
+                onMouseEvent={() => (lastAssetMouseEvent = asset)}
                 onPreview={isSelectionMode || assetInteraction.selectionActive
                   ? (asset) => void navigate({ targetRoute: 'current', assetId: asset.id })
                   : undefined}

@@ -15,7 +15,8 @@ export class AssetMultiSelectManager {
 
   selectedGroup = new SvelteSet<string>();
 
-  candidates = $state<TimelineAsset[]>([]);
+  candidates = $state.raw<TimelineAsset[]>([]);
+  #candidateIds = $state.raw<Set<string>>();
 
   selectionActive = $derived(this.#selectedMap.size > 0);
 
@@ -55,7 +56,7 @@ export class AssetMultiSelectManager {
   }
 
   hasSelectionCandidate(assetId: string) {
-    return this.candidates.some((asset) => asset.id === assetId);
+    return this.#candidateIds?.has(assetId) ?? false;
   }
 
   selectAsset(asset: TimelineAsset) {
@@ -86,10 +87,12 @@ export class AssetMultiSelectManager {
 
   setAssetSelectionCandidates(assets: TimelineAsset[]) {
     this.candidates = assets;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    this.#candidateIds = new Set(assets.map(({ id }) => id));
   }
 
   clearCandidates() {
-    this.candidates = [];
+    this.setAssetSelectionCandidates([]);
   }
 
   clear() {
@@ -100,7 +103,7 @@ export class AssetMultiSelectManager {
     this.selectedGroup.clear();
 
     // Range selection
-    this.candidates = [];
+    this.clearCandidates();
     this.startAsset = null;
   }
 }
