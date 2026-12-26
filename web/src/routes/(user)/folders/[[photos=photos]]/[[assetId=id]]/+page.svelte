@@ -23,6 +23,7 @@
   import { isAssetViewerRoute } from '#lib/utils/navigation.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import { joinPaths } from '#lib/utils/tree-utils.ts';
+  import { TUNABLES } from '#lib/utils/tunables.ts';
   import { ActionButton, CommandPaletteDefaultProvider, IconButton, Text } from '@immich/ui';
   import { mdiDotsVertical, mdiFolder, mdiFolderHome, mdiFolderOutline, mdiSelectAll } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -38,9 +39,24 @@
   const query = createPreloadedQuery(getFolderTreeQuery);
   const root = $derived(query.data);
 
-  const viewport: Viewport = $state({ width: 0, height: 0 });
+  const viewport: Viewport = $state({ width: window.innerWidth, height: 0 });
   let folderScrollContainer: HTMLElement | undefined = $state();
   let savedScrollTop = 0;
+  let scrollTop = $state(0);
+  let subfoldersHeight = $state(0);
+
+  const {
+    TIMELINE: { INTERSECTION_EXPAND_TOP, INTERSECTION_EXPAND_BOTTOM },
+  } = TUNABLES;
+
+  const visibleRange = $derived({
+    top: scrollTop - subfoldersHeight - INTERSECTION_EXPAND_TOP,
+    bottom: scrollTop - subfoldersHeight + viewport.height + INTERSECTION_EXPAND_BOTTOM,
+  });
+
+  const keepWidthWhileHidden = (width: number) => {
+    viewport.width = width || viewport.width;
+  };
 
   const getLinkForPath = (path: string) => Route.folders({ path });
 
@@ -112,18 +128,25 @@
 
   <TreeBreadcrumbs node={data.tree} icon={mdiFolderHome} title={$t('folders')} getLink={getLinkForPath} />
 
-  <section class="mt-2 h-[calc(100%-(--spacing(25)))] immich-scrollbar overflow-auto" bind:this={folderScrollContainer}>
-    <TreeItemThumbnails items={data.tree.children} icon={mdiFolder} href={getChildLink} />
+  <section
+    class="mt-2 h-[calc(100%-(--spacing(25)))] immich-scrollbar overflow-auto"
+    bind:this={folderScrollContainer}
+    bind:clientHeight={viewport.height}
+    onscroll={({ currentTarget }) => (scrollTop = currentTarget.scrollTop)}
+  >
+    <div bind:clientHeight={subfoldersHeight}>
+      <TreeItemThumbnails items={data.tree.children} icon={mdiFolder} href={getChildLink} />
+    </div>
 
     <!-- Assets -->
     {#if data.pathAssets && data.pathAssets.length > 0}
-      <div bind:clientHeight={viewport.height} bind:clientWidth={viewport.width} class="mt-2">
+      <div bind:clientWidth={null, keepWidthWhileHidden} class="mt-2">
         <GalleryViewer
           assets={data.pathAssets}
           assetInteraction={assetMultiSelectManager}
           {viewport}
           showAssetName={true}
-          pageHeaderOffset={54}
+          {visibleRange}
           onReload={triggerAssetUpdate}
         />
       </div>

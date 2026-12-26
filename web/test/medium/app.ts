@@ -495,6 +495,20 @@ const createFolders = (page: Page) => {
       await expect.poll(currentScrollTop).toBeGreaterThan(0);
       return currentScrollTop();
     },
+
+    scrollToAsset: async (asset: { id: string }) => {
+      const thumbnail = page.locator(`[data-asset="${asset.id}"]`);
+      await content.evaluate(async (element, id) => {
+        for (let top = 0; top <= element.scrollHeight; top += element.clientHeight / 2) {
+          element.scrollTop = top;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          if (element.querySelector(`[data-asset="${CSS.escape(id)}"]`)) {
+            return;
+          }
+        }
+      }, asset.id);
+      await thumbnail.scrollIntoViewIfNeeded();
+    },
   };
 };
 
