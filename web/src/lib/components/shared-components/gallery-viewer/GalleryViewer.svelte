@@ -45,6 +45,7 @@
     onReload?: (() => void) | undefined;
     pageHeaderOffset?: number;
     slidingWindowOffset?: number;
+    visibleRange?: { top: number; bottom: number };
     arrowNavigation?: boolean;
     allowDeletion?: boolean;
     customThumbnailLayout?: Snippet<[asset: AssetResponseDto, selected: boolean]>;
@@ -62,6 +63,7 @@
     showAssetName = false,
     onReload = undefined,
     slidingWindowOffset = 0,
+    visibleRange,
     pageHeaderOffset = 0,
     arrowNavigation = true,
     allowDeletion = true,
@@ -93,6 +95,10 @@
   let scrollTop = $state(0);
 
   let slidingWindow = $derived.by(() => {
+    if (visibleRange) {
+      return visibleRange;
+    }
+
     const top = (scrollTop || 0) - slidingWindowOffset - INTERSECTION_EXPAND_TOP;
     const bottom = top + viewport.height + slidingWindowOffset + INTERSECTION_EXPAND_BOTTOM;
     return {
