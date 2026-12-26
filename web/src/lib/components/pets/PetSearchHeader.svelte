@@ -1,10 +1,12 @@
 <script lang="ts">
+  import ButtonContextMenu from '#lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
+  import MenuOption from '#lib/components/shared-components/context-menu/MenuOption.svelte';
   import PetMergeModal from '#lib/modals/PetMergeModal.svelte';
   import { Route } from '#lib/route.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { Species, getPet, getPets, updatePet, type PetResponseDto } from '@immich/sdk';
-  import { Icon, LoadingSpinner, modalManager } from '@immich/ui';
-  import { mdiCallMerge, mdiPaw, mdiViewGridOutline } from '@mdi/js';
+  import { Button, LoadingSpinner, modalManager } from '@immich/ui';
+  import { mdiCallMerge, mdiCat, mdiDog, mdiDotsVertical, mdiViewGridOutline } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
@@ -20,17 +22,21 @@
   let draftName = $state('');
   let loading = $state(true);
   let saving = $state(false);
+  const otherSpecies = $derived(pet?.species === Species.Dog ? Species.Cat : Species.Dog);
 
-  onMount(async () => {
+  const load = async (request?: Promise<PetResponseDto>) => {
+    loading = true;
     try {
-      pet = await (petPromise ?? getPet({ id: petId }));
+      pet = await (request ?? getPet({ id: petId }));
       draftName = pet.name;
     } catch (error) {
-      handleError(error, $t('failed_to_load_pets'));
+      handleError(error, $t('failed_to_load_pet'), { notify: false });
     } finally {
       loading = false;
     }
-  });
+  };
+
+  onMount(() => load(petPromise));
 
   const save = async (updates: { name?: string; species?: Species }) => {
     if (!pet || saving) {
@@ -80,15 +86,13 @@
   };
 </script>
 
-<div
-  class="mx-auto mt-4 flex min-h-16 w-full max-w-3xl items-center gap-3 rounded-2xl border border-gray-200 bg-white/90 px-3 py-2 shadow-sm backdrop-blur-sm dark:border-gray-700 dark:bg-immich-dark-gray/90"
->
+<div class="mt-4 flex min-h-16 w-full items-center gap-3 p-2">
   {#if loading}
     <div class="flex w-full justify-center py-1">
       <LoadingSpinner size="small" />
     </div>
   {:else if pet}
-    <PetThumbnail {pet} class="size-12 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10" />
+    <PetThumbnail {pet} class="size-12 shrink-0 rounded-full" />
 
     <div class="min-w-0 flex-1">
       <form
@@ -99,7 +103,7 @@
       >
         <input
           type="text"
-          class="w-full truncate border-0 bg-transparent p-0 text-sm font-semibold text-immich-fg outline-none placeholder:text-gray-400 focus:ring-0 disabled:opacity-60 dark:text-immich-dark-fg"
+          class="w-full truncate border-0 bg-transparent p-0 font-medium text-immich-fg outline-none placeholder:text-gray-400 focus:ring-0 disabled:opacity-60 dark:text-immich-dark-fg"
           aria-label={$t('pet_name')}
           placeholder={$t('add_a_name')}
           disabled={saving}
@@ -107,45 +111,21 @@
           onblur={() => void saveName()}
         />
       </form>
-      <div class="mt-0.5 flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-        <select
-          class="cursor-pointer appearance-none border-0 bg-transparent p-0 text-xs text-gray-500 capitalize outline-none focus:ring-2 focus:ring-immich-primary/40 disabled:cursor-wait disabled:opacity-60 dark:text-gray-400"
-          aria-label={$t('pet_category')}
-          value={pet.species}
-          disabled={saving}
-          onchange={(event) => void save({ species: event.currentTarget.value as Species })}
-        >
-          <option value={Species.Cat}>{$t('pet_category_cat')}</option>
-          <option value={Species.Dog}>{$t('pet_category_dog')}</option>
-        </select>
-        <span aria-hidden="true">·</span>
-        <span>{$t('items_count', { values: { count: pet.assetCount ?? 0 } })}</span>
-      </div>
     </div>
 
-    <div class="flex shrink-0 items-center gap-1">
-      <button
-        type="button"
-        class="flex size-10 items-center justify-center rounded-full text-gray-600 outline-offset-2 transition-colors hover:bg-gray-100 hover:text-immich-primary focus-visible:outline-2 focus-visible:outline-immich-primary dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-immich-dark-primary"
-        aria-label={$t('merge_pets')}
-        title={$t('merge_pets')}
-        onclick={() => void merge()}
-      >
-        <Icon icon={mdiCallMerge} size="20" />
-      </button>
-      <a
-        href={Route.pets()}
-        class="flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-gray-600 outline-offset-2 transition-colors hover:bg-gray-100 hover:text-immich-primary focus-visible:outline-2 focus-visible:outline-immich-primary dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-immich-dark-primary"
-        aria-label={$t('pets')}
-      >
-        <Icon icon={mdiViewGridOutline} size="18" />
-        <span class="hidden sm:inline">{$t('pets')}</span>
-      </a>
-    </div>
+    <ButtonContextMenu icon={mdiDotsVertical} title={$t('show_pet_options')} direction="left" align="top-right">
+      <MenuOption icon={mdiViewGridOutline} text={$t('pets')} onClick={() => void goto(Route.pets())} />
+      <MenuOption
+        icon={otherSpecies === Species.Dog ? mdiDog : mdiCat}
+        text={otherSpecies === Species.Dog ? $t('mark_as_dog') : $t('mark_as_cat')}
+        onClick={() => void save({ species: otherSpecies })}
+      />
+      <MenuOption icon={mdiCallMerge} text={$t('merge_pets')} onClick={() => void merge()} />
+    </ButtonContextMenu>
   {:else}
-    <div class="flex w-full items-center justify-center gap-2 py-1 text-sm text-gray-500 dark:text-gray-400">
-      <Icon icon={mdiPaw} size="20" />
-      <span>{$t('unrecognized_pet')}</span>
+    <div class="flex w-full items-center gap-2 py-1 text-sm" role="alert">
+      <span class="text-danger">{$t('failed_to_load_pet')}</span>
+      <Button size="small" variant="ghost" onclick={() => void load()}>{$t('retry')}</Button>
     </div>
   {/if}
 </div>

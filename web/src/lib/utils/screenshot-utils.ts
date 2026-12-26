@@ -28,6 +28,19 @@ export const parseScreenshotFilter = (searchParams: Pick<URLSearchParams, 'get'>
   };
 };
 
+/** Scrolls a horizontal strip just enough to show the item. */
+export const revealInStrip = (item: HTMLElement) => {
+  const strip = item.parentElement;
+  if (!strip) {
+    return;
+  }
+  const stripBox = strip.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  if (itemBox.left < stripBox.left || itemBox.right > stripBox.right) {
+    strip.scrollBy({ left: itemBox.left - stripBox.left - (stripBox.width - itemBox.width) / 2 });
+  }
+};
+
 export const matchesScreenshotFilter = (
   screenshot: Pick<ScreenshotResponseDto, 'state' | 'topics'>,
   { state, topicId }: Pick<ScreenshotFilter, 'state' | 'topicId'>,

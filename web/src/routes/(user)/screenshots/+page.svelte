@@ -20,7 +20,15 @@
   } from '#lib/utils/screenshot-utils.ts';
   import { ScreenshotState } from '@immich/sdk';
   import { ActionButton, Button, Icon, Input, LoadingSpinner, type ActionItem } from '@immich/ui';
-  import { mdiCellphoneScreenshot, mdiClose, mdiCogOutline, mdiGraphOutline, mdiMagnify, mdiTextSearch } from '@mdi/js';
+  import {
+    mdiAlertCircleOutline,
+    mdiCellphoneScreenshot,
+    mdiClose,
+    mdiCogOutline,
+    mdiGraphOutline,
+    mdiMagnify,
+    mdiTextSearch,
+  } from '@mdi/js';
   import { debounce } from 'lodash-es';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -231,6 +239,16 @@
           {/if}
         {:else if listQuery.isPending}
           <div class="flex justify-center py-16"><LoadingSpinner size="large" /></div>
+        {:else if listQuery.isError}
+          <div class="flex flex-col items-center px-6 py-16 text-center" role="alert">
+            <div class="flex size-16 items-center justify-center rounded-3xl bg-danger/10 text-danger">
+              <Icon icon={mdiAlertCircleOutline} size="32" aria-hidden />
+            </div>
+            <h2 class="mt-5 text-xl font-medium text-dark">{$t('screenshots_load_failed')}</h2>
+            <Button class="mt-6" variant="outline" shape="round" onclick={() => void listQuery.refetch()}>
+              {$t('retry')}
+            </Button>
+          </div>
         {:else if overview.counts.total === 0}
           <div class="flex flex-col items-center px-6 py-16 text-center">
             <div class="flex size-16 items-center justify-center rounded-3xl bg-primary/10 text-primary">
@@ -258,7 +276,9 @@
         {:else}
           <div class="flex flex-col items-center px-6 py-16 text-center">
             <Icon icon={mdiTextSearch} size="40" class="text-light-500" aria-hidden />
-            <h2 class="mt-4 text-lg font-medium text-dark">{$t('screenshots_no_results')}</h2>
+            <h2 class="mt-4 text-lg font-medium text-dark">
+              {isFiltered ? $t('screenshots_no_matches') : $t('screenshots_no_results')}
+            </h2>
             {#if isFiltered}
               <Button
                 class="mt-4"

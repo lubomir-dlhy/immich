@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenshotImage from '#lib/components/screenshots/ScreenshotImage.svelte';
+  import { revealInStrip } from '#lib/utils/screenshot-utils.ts';
   import { ContextMenuButton, type ActionItem } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
@@ -36,6 +37,7 @@
 </script>
 
 <div
+  {@attach selected && revealInStrip}
   class={[
     'group/topic relative flex h-28 w-44 shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border p-3 transition-colors duration-200',
     selected

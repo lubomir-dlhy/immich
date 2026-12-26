@@ -207,3 +207,27 @@ test('explains when screenshot analysis is disabled', async ({ router, render })
   await expect.element(page.getByText('screenshot_analysis_disabled', { exact: true })).toBeVisible();
   await expect.element(page.getByRole('searchbox')).not.toBeInTheDocument();
 });
+
+test('shows a retry instead of inbox zero when screenshots fail to load', async ({ api, router, render }) => {
+  const screenshot = factory.screenshot({ title: 'Useful CLI flags' });
+  setup(api, [screenshot]);
+  api.on({ searchScreenshots: () => ({ status: 500, json: { message: 'Failed', statusCode: 500 } }) });
+  await router.goto(Route.screenshots());
+  await render(Page, load);
+
+  await expect.element(page.getByText('screenshots_load_failed')).toBeVisible();
+  await expect.element(page.getByText('screenshots_inbox_zero')).not.toBeInTheDocument();
+
+  setup(api, [screenshot]);
+  await page.getByRole('button', { name: 'retry' }).click();
+  await expect.element(card('Useful CLI flags')).toBeVisible();
+});
+
+test('says that nothing matches when a topic filter is empty', async ({ api, router, render }) => {
+  setup(api, [factory.screenshot({ title: 'Useful CLI flags' })]);
+  await router.goto(Route.screenshots({ topic: recipes.id }));
+  await render(Page, load);
+
+  await expect.element(page.getByText('screenshots_no_matches')).toBeVisible();
+  await expect.element(page.getByText('screenshots_inbox_zero')).not.toBeInTheDocument();
+});

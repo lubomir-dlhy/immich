@@ -23,7 +23,16 @@
     toastManager,
     type ActionItem,
   } from '@immich/ui';
-  import { mdiArrowLeft, mdiCallMerge, mdiCat, mdiDog, mdiDotsVertical, mdiEyeOffOutline, mdiImageMove } from '@mdi/js';
+  import {
+    mdiArrowLeft,
+    mdiCallMerge,
+    mdiCat,
+    mdiDog,
+    mdiDotsVertical,
+    mdiEyeOffOutline,
+    mdiEyeOutline,
+    mdiImageMove,
+  } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { afterNavigate, goto } from '$app/navigation';
@@ -88,6 +97,15 @@
     }
   };
 
+  const unhidePet = async () => {
+    try {
+      const updated = await updatePet({ id: pet.id, petUpdateDto: { isHidden: false } });
+      pet = { ...pet, ...updated };
+    } catch (error) {
+      handleError(error, $t('failed_to_update_pet'));
+    }
+  };
+
   const mergePet = async () => {
     try {
       const pets = await getPets();
@@ -135,7 +153,14 @@
   const HidePet: ActionItem = {
     title: $t('hide_pet'),
     icon: mdiEyeOffOutline,
+    $if: () => !pet.isHidden,
     onAction: hidePet,
+  };
+  const UnhidePet: ActionItem = {
+    title: $t('unhide_pet'),
+    icon: mdiEyeOutline,
+    $if: () => !!pet.isHidden,
+    onAction: unhidePet,
   };
   const MergePet: ActionItem = {
     title: $t('merge_pets'),
@@ -143,13 +168,13 @@
     onAction: mergePet,
   };
   const MarkAsDog: ActionItem = {
-    title: $t('pet_category_dog'),
+    title: $t('mark_as_dog'),
     icon: mdiDog,
     $if: () => pet.species !== Species.Dog,
     onAction: () => setSpecies(Species.Dog),
   };
   const MarkAsCat: ActionItem = {
-    title: $t('pet_category_cat'),
+    title: $t('mark_as_cat'),
     icon: mdiCat,
     $if: () => pet.species !== Species.Cat,
     onAction: () => setSpecies(Species.Cat),
@@ -165,7 +190,7 @@
     <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
       <div class="relative w-fit p-4 pt-12 sm:px-6">
         <section class="flex w-72 items-center sm:w-96">
-          <PetThumbnail {pet} class="size-14 shrink-0 rounded-full shadow-md ring-1 ring-black/10" />
+          <PetThumbnail {pet} class="size-14 shrink-0 rounded-full" />
           <div class="min-w-0 flex-1 px-4">
             <form
               onsubmit={(event) => {
@@ -182,9 +207,12 @@
                 onblur={() => void saveName()}
               />
             </form>
-            <p class="text-sm text-gray-500 capitalize dark:text-gray-400">
-              {pet.species} · {$t('assets_count', { values: { count: pet.assetCount ?? 0 } })}
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+              {$t('assets_count', { values: { count: pet.assetCount ?? 0 } })}
             </p>
+            {#if pet.isHidden}
+              <p class="text-sm text-gray-500 dark:text-gray-400">{$t('hidden')}</p>
+            {/if}
           </div>
         </section>
       </div>
@@ -214,7 +242,10 @@
   {:else}
     <ControlAppBar backIcon={mdiArrowLeft} onClose={() => goto(previousRoute)}>
       {#snippet trailing()}
-        <ContextMenuButton items={[HidePet, MergePet, MarkAsDog, MarkAsCat]} aria-label={$t('show_pet_options')} />
+        <ContextMenuButton
+          items={[HidePet, UnhidePet, MergePet, MarkAsDog, MarkAsCat]}
+          aria-label={$t('show_pet_options')}
+        />
       {/snippet}
     </ControlAppBar>
   {/if}

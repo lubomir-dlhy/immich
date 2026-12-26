@@ -158,9 +158,7 @@
     </svg>
 
     <div class="absolute inset-x-2 bottom-2 flex justify-center">
-      <span
-        class="max-w-full truncate rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white shadow-lg ring-1 ring-white/20 backdrop-blur-sm"
-      >
+      <span class="max-w-full truncate rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">
         {displayName}
       </span>
     </div>
