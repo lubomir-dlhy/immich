@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Expression, Insertable, Kysely, NotNull, SqlBool, sql } from 'kysely';
+import { Insertable, Kysely, NotNull, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createReadStream, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -91,7 +91,7 @@ export class MapRepository {
     albumIds: string[],
     { isArchived, isFavorite, fileCreatedAfter, fileCreatedBefore }: MapMarkerSearchOptions = {},
   ) {
-    return this.mapMarkersQuery()
+    const query = this.mapMarkersQuery()
       .$if(isArchived === true, (qb) =>
         qb.where((eb) =>
           eb.or([
@@ -105,27 +105,29 @@ export class MapRepository {
       )
       .$if(isFavorite !== undefined, (q) => q.where('isFavorite', '=', isFavorite!))
       .$if(fileCreatedAfter !== undefined, (q) => q.where('fileCreatedAt', '>=', fileCreatedAfter!))
-      .$if(fileCreatedBefore !== undefined, (q) => q.where('fileCreatedAt', '<=', fileCreatedBefore!))
-      .where((eb) => {
-        const expression: Expression<SqlBool>[] = [];
+      .$if(fileCreatedBefore !== undefined, (q) => q.where('fileCreatedAt', '<=', fileCreatedBefore!));
 
-        if (ownerIds.length > 0) {
-          expression.push(eb('ownerId', 'in', ownerIds));
-        }
+    if (albumIds.length === 0) {
+      return query.where('ownerId', 'in', ownerIds).execute();
+    }
 
-        if (albumIds.length > 0) {
-          expression.push(
-            eb.exists((eb) =>
-              eb
-                .selectFrom('album_asset')
-                .whereRef('asset.id', '=', 'album_asset.assetId')
-                .where('album_asset.albumId', 'in', albumIds),
-            ),
-          );
-        }
+    const markers = query.clearOrderBy().select('fileCreatedAt');
 
-        return eb.or(expression);
-      })
+    return this.db
+      .selectFrom(
+        markers
+          .where('ownerId', 'in', ownerIds)
+          .unionAll(
+            markers
+              .where('ownerId', 'not in', ownerIds)
+              .where('id', 'in', (eb) =>
+                eb.selectFrom('album_asset').select('album_asset.assetId').where('album_asset.albumId', 'in', albumIds),
+              ),
+          )
+          .as('marker'),
+      )
+      .select(['id', 'lat', 'lon', 'city', 'state', 'country'])
+      .orderBy('fileCreatedAt', 'desc')
       .execute();
   }
 
