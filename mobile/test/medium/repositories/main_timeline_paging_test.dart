@@ -19,10 +19,15 @@ import '../repository_context.dart';
 
 class _QueryLog extends QueryInterceptor {
   final List<(String, List<Object?>)> selects = [];
+  Completer<void>? holdDayList;
 
   @override
-  Future<List<Map<String, Object?>>> runSelect(QueryExecutor executor, String statement, List<Object?> args) {
-    selects.add((statement, args));
+  Future<List<Map<String, Object?>>> runSelect(QueryExecutor executor, String statement, List<Object?> args) async {
+    if (statement.contains('GROUP BY bucket_date')) {
+      await holdDayList?.future;
+    } else {
+      selects.add((statement, args));
+    }
     return executor.runSelect(statement, args);
   }
 }
@@ -233,7 +238,7 @@ void main() {
     expect(args, containsAll(['2024-03-16', '2024-03-19']));
   });
 
-  group('with an outdated day list', () {
+  group('when a write was not noticed yet', () {
     late TimelineQuery query;
 
     setUp(() async {
@@ -269,6 +274,37 @@ void main() {
       await ctx.db.remoteAssetEntity.deleteAll();
 
       expect(await query.assetSource(100, 50), isEmpty);
+    });
+  });
+
+  test('blocks loaded between a write and the new day list ignore the old day list', () async {
+    await addRemotes([
+      for (var day = 0; day < 30; day++)
+        for (var i = 0; i < 10; i++)
+          remote(DateTime.utc(2024, 6, 30, 12, i).subtract(Duration(days: day)), id: 'day$day-$i'),
+    ]);
+    final log = _QueryLog();
+    await ctx.db.runWithInterceptor(interceptor: log, () async {
+      final query = sut.main([me], .day);
+      final emissions = StreamIterator(query.bucketSource());
+      addTearDown(emissions.cancel);
+      expect(await emissions.moveNext(), isTrue);
+
+      final newDayList = log.holdDayList = Completer();
+      await ctx.db.remoteAssetEntity.deleteWhere((row) => row.id.like('day3-%'));
+      await addRemotes([for (var i = 0; i < 4; i++) remote(DateTime.utc(2024, 6, 25, 15, i))]);
+      final all = await unpaged([me]);
+      for (final offset in [0, 25, 55, 105, 240]) {
+        log.selects.clear();
+        expect(await query.assetSource(offset, 50), all.skip(offset).take(50).toList());
+        expect(log.selects.single.$1, contains('LIMIT 50 OFFSET $offset'));
+      }
+
+      newDayList.complete();
+      expect(await emissions.moveNext(), isTrue);
+      log.selects.clear();
+      expect(await query.assetSource(105, 50), all.skip(105).take(50).toList());
+      expect(log.selects.single.$1, isNot(contains('OFFSET 105')));
     });
   });
 

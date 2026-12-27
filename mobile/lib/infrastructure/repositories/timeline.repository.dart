@@ -39,7 +39,13 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     var buckets = const <MergedBucketResult>[];
     return (
       bucketSource: () => _watchMainBucket(userIds, groupBy: groupBy, onBuckets: (rows) => buckets = rows),
-      assetSource: (offset, count) => _getMainAssetPage(userIds, buckets, offset: offset, count: count),
+      assetSource: (offset, count) async {
+        final known = buckets;
+        final page = await _getMainAssetPage(userIds, known, offset: offset, count: count);
+        return page != null && identical(known, buckets)
+            ? page
+            : await _getMainBucketAssets(userIds, offset: offset, count: count);
+      },
       origin: TimelineOrigin.main,
     );
   }
@@ -53,36 +59,53 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
       throw UnsupportedError("$groupBy is not supported for watchMainBucket");
     }
 
-    return _db.mergedAssetDrift.mergedBucket(userIds: userIds, groupBy: groupBy.index).watch().map((rows) {
-      onBuckets(rows);
-      return rows.map((row) {
-        final date = row.bucketDate!.truncateDate(groupBy);
-        return TimeBucket(date: date, assetCount: row.assetCount);
-      }).toList();
-    });
+    // Counts describe the database only until the next write, drop them until the query has run again.
+    final outdated = _db
+        .tableUpdates(
+          TableUpdateQuery.onAllTables([
+            _db.remoteAssetEntity,
+            _db.stackEntity,
+            _db.localAssetEntity,
+            _db.localAlbumAssetEntity,
+            _db.localAlbumEntity,
+          ]),
+        )
+        .expand<List<MergedBucketResult>>((_) {
+          onBuckets(const []);
+          return const [];
+        });
+
+    return _db.mergedAssetDrift
+        .mergedBucket(userIds: userIds, groupBy: groupBy.index)
+        .watch()
+        .tap(onBuckets)
+        .merge(outdated)
+        .map(
+          (rows) => rows
+              .map((row) => TimeBucket(date: row.bucketDate!.truncateDate(groupBy), assetCount: row.assetCount))
+              .toList(),
+        );
   }
 
-  Future<List<BaseAsset>> _getMainAssetPage(
+  Future<List<BaseAsset>?> _getMainAssetPage(
     List<String> userIds,
     List<MergedBucketResult> buckets, {
     required int offset,
     required int count,
   }) async {
     final range = findBucketRange(buckets, offset, count);
-    if (range != null) {
-      final assets = await _getMainBucketAssets(
-        userIds,
-        offset: range.offset,
-        count: count,
-        fromDate: range.fromDate,
-        beforeDate: range.beforeDate,
-      );
-      if (assets.length >= range.expected) {
-        return assets;
-      }
+    if (range == null) {
+      return null;
     }
 
-    return _getMainBucketAssets(userIds, offset: offset, count: count);
+    final assets = await _getMainBucketAssets(
+      userIds,
+      offset: range.offset,
+      count: count,
+      fromDate: range.fromDate,
+      beforeDate: range.beforeDate,
+    );
+    return assets.length < range.expected ? null : assets;
   }
 
   Future<List<BaseAsset>> _getMainBucketAssets(
