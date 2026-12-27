@@ -19,7 +19,7 @@ import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.ta
 import { BaseService } from 'src/services/base.service.js';
 import type { SyncAck } from 'src/types.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
-import { ClientDisconnectedError, waitForDrain } from 'src/utils/response.js';
+import { ClientDisconnectedError, isWaitingForDrain, waitForDrain } from 'src/utils/response.js';
 import { SerializeOptions, fromAck, serialize, toAck } from 'src/utils/sync.js';
 
 type CheckpointMap = Partial<Record<SyncEntityType, SyncAck>>;
@@ -31,6 +31,7 @@ type AssetLike = Omit<SyncAssetV2, 'checksum' | 'thumbhash'> & {
 const COMPLETE_ID = 'complete';
 const MAX_DAYS = 30;
 const MAX_DURATION = Duration.fromObject({ days: MAX_DAYS });
+const ABANDONED_AFTER = Duration.fromObject({ seconds: 10 }).toMillis();
 
 const mapSyncAssetV2 = ({ checksum, thumbhash, ...data }: AssetLike): SyncAssetV2 => ({
   ...data,
@@ -107,6 +108,8 @@ const sessionOrThrow = (auth: AuthDto) => {
 
 @Injectable()
 export class SyncService extends BaseService {
+  private activeStreams = new Map<Writable, string>();
+
   getAcks(auth: AuthDto) {
     return this.syncCheckpointRepository.getAll(sessionOrThrow(auth).id);
   }
@@ -147,11 +150,15 @@ export class SyncService extends BaseService {
   }
 
   async stream(auth: AuthDto, response: Writable, dto: SyncStreamDto) {
+    const sessionId = sessionOrThrow(auth).id;
+    this.closeAbandonedStreams(sessionId);
+
     if (dto.reset) {
-      await this.sessionRepository.resetSyncProgress(sessionOrThrow(auth).id);
+      await this.sessionRepository.resetSyncProgress(sessionId);
     }
 
     await using trx = await this.databaseRepository.transaction('repeatable read');
+    this.activeStreams.set(response, sessionId);
     try {
       await this.streamInternal(auth, response, dto, trx);
     } catch (error) {
@@ -160,9 +167,19 @@ export class SyncService extends BaseService {
       }
 
       this.logger.debug('Client closed the connection');
+    } finally {
+      this.activeStreams.delete(response);
     }
 
     await trx.commit();
+  }
+
+  private closeAbandonedStreams(sessionId: string) {
+    for (const [response, id] of this.activeStreams) {
+      if (id === sessionId && isWaitingForDrain(response, ABANDONED_AFTER)) {
+        response.destroy();
+      }
+    }
   }
 
   private async streamInternal(auth: AuthDto, response: Writable, dto: SyncStreamDto, trx: TransactionHandle) {

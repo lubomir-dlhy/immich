@@ -6,9 +6,21 @@ import { ImmichCookie } from 'src/enum.js';
 
 export class ClientDisconnectedError extends Error {}
 
+// The kernel reports free space only after about 1 MB was read, so a slow but live client looks silent for minutes
+export const DRAIN_TIMEOUT = Duration.fromObject({ minutes: 10 }).toMillis();
+
+const waitingSince = new WeakMap<Writable, number>();
+
+export const isWaitingForDrain = (response: Writable, milliseconds: number) => {
+  const since = waitingSince.get(response);
+  return since !== undefined && performance.now() - since >= milliseconds;
+};
+
 export const waitForDrain = (response: Writable) =>
   new Promise<void>((resolve, reject) => {
     const cleanup = () => {
+      clearTimeout(timeout);
+      waitingSince.delete(response);
       response.off('drain', onDrain);
       response.off('close', onClose);
       response.off('error', onError);
@@ -28,6 +40,12 @@ export const waitForDrain = (response: Writable) =>
       cleanup();
       reject(error);
     };
+
+    const timeout = setTimeout(() => {
+      onClose();
+      response.destroy();
+    }, DRAIN_TIMEOUT);
+    waitingSince.set(response, performance.now());
 
     response.once('drain', onDrain);
     response.once('close', onClose);
