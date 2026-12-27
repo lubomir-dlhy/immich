@@ -276,7 +276,7 @@ describe(TagService.name, () => {
       await expect(sut.bulkTagAssets(authStub.admin, { tagIds: ['tag-1'], assetIds: ['asset-1'] })).resolves.toEqual({
         count: 0,
       });
-      expect(mocks.tag.upsertAssetIds).toHaveBeenCalledWith([]);
+      expect(mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
       expect(mocks.resource.send).not.toHaveBeenCalled();
     });
 
@@ -325,13 +325,15 @@ describe(TagService.name, () => {
         [['asset-1'], { skipLocked: false }],
         [['asset-3', 'asset-4'], { skipLocked: true }],
       ]);
+      expect(mocks.asset.createMissingExif.mock.calls).toEqual([[['asset-1', 'asset-3', 'asset-4']]]);
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
     });
 
     it('should tag many assets in batches', async () => {
       const assetIds = Array.from({ length: 2500 }, (_, index) => `asset-${index}`);
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(assetIds));
-      mocks.tag.upsertAssetIds.mockResolvedValue(assetIds.map((assetId) => ({ tagId: 'tag-1', assetId })));
+      mocks.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-1']));
+      mocks.tag.upsertAssetIds.mockImplementation((items) => Promise.resolve(items as any));
       mocks.asset.updateExifTags.mockImplementation((ids) => Promise.resolve(ids));
 
       await expect(sut.bulkTagAssets(authStub.admin, { tagIds: ['tag-1'], assetIds })).resolves.toEqual({
@@ -342,6 +344,22 @@ describe(TagService.name, () => {
       expect(mocks.event.emit.mock.calls.flatMap(([, data]) => (data as { assetIds: string[] }).assetIds)).toEqual(
         assetIds,
       );
+    });
+
+    it('should leave later batches untagged when one fails, so that a retry tags them', async () => {
+      const assetIds = Array.from({ length: 2500 }, (_, index) => `asset-${index}`);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(assetIds));
+      mocks.access.tag.checkOwnerAccess.mockResolvedValue(new Set(['tag-1']));
+      mocks.tag.upsertAssetIds.mockImplementation((items) => Promise.resolve(items as any));
+      mocks.asset.updateExifTags.mockImplementationOnce((ids) => Promise.resolve(ids));
+      mocks.asset.updateExifTags.mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(sut.bulkTagAssets(authStub.admin, { tagIds: ['tag-1'], assetIds })).rejects.toThrow(
+        'connection lost',
+      );
+
+      expect(mocks.tag.upsertAssetIds).toHaveBeenCalledTimes(2);
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
     });
 
     it('should tell the owner once about all tagged assets', async () => {
@@ -367,7 +385,7 @@ describe(TagService.name, () => {
       await expect(sut.bulkUntagAssets(authStub.admin, { tagIds: ['tag-1'], assetIds: ['asset-1'] })).resolves.toEqual({
         count: 0,
       });
-      expect(mocks.tag.deleteAssetIds).toHaveBeenCalledWith([], []);
+      expect(mocks.tag.deleteAssetIds).not.toHaveBeenCalled();
       expect(mocks.event.emit).not.toHaveBeenCalled();
       expect(mocks.resource.send).not.toHaveBeenCalled();
     });

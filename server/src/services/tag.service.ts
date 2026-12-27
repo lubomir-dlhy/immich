@@ -113,18 +113,24 @@ export class TagService extends BaseService {
       this.checkAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds }),
     ]);
 
-    const results = await this.tagRepository.upsertAssetIds(toTagAssets(tagIds, assetIds));
-    const changedAssetIds = new Set(results.map((item) => item.assetId));
-    for (const assetIds of chunk([...changedAssetIds], JOBS_ASSET_PAGINATION_SIZE)) {
-      await this.updateTags(assetIds);
-      await this.eventRepository.emit('AssetTag', { assetIds, userId: auth.user.id });
+    let count = 0;
+    for (const batch of chunk([...assetIds], JOBS_ASSET_PAGINATION_SIZE)) {
+      const results = await this.tagRepository.upsertAssetIds(toTagAssets(tagIds, new Set(batch)));
+      const changedIds = [...new Set(results.map((item) => item.assetId))];
+      if (changedIds.length === 0) {
+        continue;
+      }
+
+      await this.updateTags(changedIds);
+      await this.eventRepository.emit('AssetTag', { assetIds: changedIds, userId: auth.user.id });
+      count += changedIds.length;
     }
 
-    if (changedAssetIds.size > 0) {
+    if (count > 0) {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tags()] });
     }
 
-    return { count: changedAssetIds.size };
+    return { count };
   }
 
   async bulkUntagAssets(auth: AuthDto, dto: TagBulkAssetsDto): Promise<TagBulkAssetsResponseDto> {
@@ -133,36 +139,48 @@ export class TagService extends BaseService {
       this.checkAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds }),
     ]);
 
-    const results = await this.tagRepository.deleteAssetIds([...tagIds], [...assetIds]);
-    const changedAssetIds = new Set(results.map((item) => item.assetId));
-    for (const assetIds of chunk([...changedAssetIds], JOBS_ASSET_PAGINATION_SIZE)) {
-      await this.updateTags(assetIds);
-      await this.eventRepository.emit('AssetUntag', { assetIds });
+    let count = 0;
+    for (const batch of chunk([...assetIds], JOBS_ASSET_PAGINATION_SIZE)) {
+      const results = await this.tagRepository.deleteAssetIds([...tagIds], batch);
+      const changedIds = [...new Set(results.map((item) => item.assetId))];
+      if (changedIds.length === 0) {
+        continue;
+      }
+
+      await this.updateTags(changedIds);
+      await this.eventRepository.emit('AssetUntag', { assetIds: changedIds });
+      count += changedIds.length;
     }
 
-    if (changedAssetIds.size > 0) {
+    if (count > 0) {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tags()] });
     }
 
-    return { count: changedAssetIds.size };
+    return { count };
   }
 
   async addAssets(auth: AuthDto, id: string, dto: BulkIdsDto): Promise<BulkIdResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.TagAsset, ids: [id] });
 
-    const results = await addAssets(
-      auth,
-      { access: this.accessRepository, bulk: this.tagRepository },
-      { parentId: id, assetIds: dto.ids, permission: Permission.AssetUpdate },
-    );
+    const results: BulkIdResponseDto[] = [];
+    for (const assetIds of chunk(dto.ids, JOBS_ASSET_PAGINATION_SIZE)) {
+      const batch = await addAssets(
+        auth,
+        { access: this.accessRepository, bulk: this.tagRepository },
+        { parentId: id, assetIds, permission: Permission.AssetUpdate },
+      );
+      results.push(...batch);
 
-    const changedAssetIds = results.filter(({ success }) => success).map(({ id }) => id);
-    for (const assetIds of chunk(changedAssetIds, JOBS_ASSET_PAGINATION_SIZE)) {
-      await this.updateTags(assetIds);
-      await this.eventRepository.emit('AssetTag', { assetIds, userId: auth.user.id });
+      const changedIds = batch.filter(({ success }) => success).map(({ id }) => id);
+      if (changedIds.length === 0) {
+        continue;
+      }
+
+      await this.updateTags(changedIds);
+      await this.eventRepository.emit('AssetTag', { assetIds: changedIds, userId: auth.user.id });
     }
 
-    if (changedAssetIds.length > 0) {
+    if (results.some(({ success }) => success)) {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
     }
 
@@ -172,19 +190,25 @@ export class TagService extends BaseService {
   async removeAssets(auth: AuthDto, id: string, dto: BulkIdsDto): Promise<BulkIdResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.TagAsset, ids: [id] });
 
-    const results = await removeAssets(
-      auth,
-      { access: this.accessRepository, bulk: this.tagRepository },
-      { parentId: id, assetIds: dto.ids, canAlwaysRemove: Permission.TagDelete },
-    );
+    const results: BulkIdResponseDto[] = [];
+    for (const assetIds of chunk(dto.ids, JOBS_ASSET_PAGINATION_SIZE)) {
+      const batch = await removeAssets(
+        auth,
+        { access: this.accessRepository, bulk: this.tagRepository },
+        { parentId: id, assetIds, canAlwaysRemove: Permission.TagDelete },
+      );
+      results.push(...batch);
 
-    const changedAssetIds = results.filter(({ success }) => success).map(({ id }) => id);
-    for (const assetIds of chunk(changedAssetIds, JOBS_ASSET_PAGINATION_SIZE)) {
-      await this.updateTags(assetIds);
-      await this.eventRepository.emit('AssetUntag', { assetIds });
+      const changedIds = batch.filter(({ success }) => success).map(({ id }) => id);
+      if (changedIds.length === 0) {
+        continue;
+      }
+
+      await this.updateTags(changedIds);
+      await this.eventRepository.emit('AssetUntag', { assetIds: changedIds });
     }
 
-    if (changedAssetIds.length > 0) {
+    if (results.some(({ success }) => success)) {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.tag({ id })] });
     }
 
@@ -206,14 +230,15 @@ export class TagService extends BaseService {
       return this.updateAssetTags(assetIds[0]);
     }
 
-    let pendingIds = assetIds;
+    let pendingIds = await this.updateUnlockedTags(assetIds);
+    if (pendingIds.length > 0) {
+      await this.assetRepository.createMissingExif(pendingIds);
+    }
+
     while (pendingIds.length > 0) {
-      const updatedIds = new Set(await this.assetRepository.updateExifTags(pendingIds, { skipLocked: true }));
-      const [lockedId, ...otherIds] = pendingIds.filter((id) => !updatedIds.has(id));
-      if (lockedId) {
-        await this.assetRepository.updateExifTags([lockedId], { skipLocked: false });
-      }
-      pendingIds = otherIds;
+      const [lockedId, ...otherIds] = pendingIds;
+      await this.assetRepository.updateExifTags([lockedId], { skipLocked: false });
+      pendingIds = otherIds.length > 0 ? await this.updateUnlockedTags(otherIds) : [];
     }
   }
 
@@ -225,16 +250,16 @@ export class TagService extends BaseService {
     });
   }
 
-  private async syncAssetTags(assetIds: string[]) {
-    if (assetIds.length === 0) {
-      return;
-    }
+  private async updateUnlockedTags(assetIds: string[]) {
+    const updatedIds = new Set(await this.assetRepository.updateExifTags(assetIds, { skipLocked: true }));
+    return assetIds.filter((id) => !updatedIds.has(id));
+  }
 
+  private async syncAssetTags(assetIds: string[]) {
     for (const ids of chunk(assetIds, JOBS_ASSET_PAGINATION_SIZE)) {
       await this.updateTags(ids);
+      await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
     }
-
-    await this.jobRepository.queueAll(assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
   }
 }
 

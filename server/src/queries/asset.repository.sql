@@ -718,8 +718,7 @@ from
 where
   "asset"."id" = $1
 
--- AssetRepository.updateExifTags
-begin
+-- AssetRepository.createMissingExif
 insert into
   "asset_exif" ("assetId")
 select
@@ -732,7 +731,12 @@ where
   and "asset_exif"."assetId" is null
 order by
   "asset"."id"
+for key share of
+  "asset" skip locked
 on conflict do nothing
+
+-- AssetRepository.updateExifTags
+begin
 select
   "assetId"
 from

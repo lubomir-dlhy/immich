@@ -1305,24 +1305,30 @@ export class AssetRepository {
       .executeTakeFirstOrThrow();
   }
 
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  async createMissingExif(assetIds: string[]): Promise<void> {
+    await this.db
+      .insertInto('asset_exif')
+      .columns(['assetId'])
+      .expression((eb) =>
+        eb
+          .selectFrom('asset')
+          .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+          .select('asset.id')
+          .where('asset.id', '=', anyUuid(assetIds))
+          .where('asset_exif.assetId', 'is', null)
+          .orderBy('asset.id')
+          .forKeyShare('asset')
+          .skipLocked(),
+      )
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+
+  // The lock and the update must stay separate statements, so that the update reads tags committed before the lock.
   @GenerateSql({ params: [[DummyValue.UUID], { skipLocked: true }] })
   updateExifTags(assetIds: string[], { skipLocked }: { skipLocked: boolean }): Promise<string[]> {
     return this.db.transaction().execute(async (tx) => {
-      await tx
-        .insertInto('asset_exif')
-        .columns(['assetId'])
-        .expression((eb) =>
-          eb
-            .selectFrom('asset')
-            .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-            .select('asset.id')
-            .where('asset.id', '=', anyUuid(assetIds))
-            .where('asset_exif.assetId', 'is', null)
-            .orderBy('asset.id'),
-        )
-        .onConflict((oc) => oc.doNothing())
-        .execute();
-
       const rows = await tx
         .selectFrom('asset_exif')
         .select('assetId')

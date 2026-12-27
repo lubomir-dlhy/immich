@@ -279,6 +279,38 @@ describe(TagService.name, () => {
       expect(tags?.toSorted()).toEqual(['x', 'y']);
     });
 
+    it('should tag the other assets when one is deleted at the same time', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const { asset: deleted } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: kept } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: other } = await ctx.newAsset({ ownerId: user.id });
+      const [tag] = await upsertTags(ctx.get(TagRepository), { userId: user.id, tags: ['x'] });
+      const assetIds = [deleted.id, kept.id, other.id];
+
+      const upsertAssetIds = TagRepository.prototype.upsertAssetIds;
+      const spy = vi.spyOn(ctx.get(TagRepository), 'upsertAssetIds').mockImplementation(async function (
+        this: TagRepository,
+        items,
+      ) {
+        const results = await upsertAssetIds.call(this, items);
+        await ctx.database.deleteFrom('asset').where('id', '=', deleted.id).execute();
+        return results;
+      });
+      await expect(sut.bulkTagAssets(auth, { tagIds: [tag.id], assetIds })).resolves.toEqual({ count: 3 });
+      spy.mockRestore();
+
+      const rows = await ctx.database
+        .selectFrom('asset_exif')
+        .select(['assetId', 'tags'])
+        .where('assetId', 'in', assetIds)
+        .execute();
+      expect(rows).toHaveLength(2);
+      expect(rows.map(({ tags }) => tags)).toEqual([['x'], ['x']]);
+    });
+
     it('should tag and untag more pairs than fit in one query', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(EventRepository).emit.mockResolvedValue();
