@@ -5,6 +5,9 @@ import { expect, test } from '#test/medium/fixtures.ts';
 const MONTHS = ['2024-06', '2023-06', '2022-06', '2021-06', '2020-06', '2019-06'];
 
 test.describe('select all', () => {
+  // the page is shared by every test of the worker
+  test.afterEach(({ page }, { project }) => page.setViewportSize(project.use.viewport!));
+
   test('stays incomplete when a month fails and sends every asset after a retry', async ({
     page,
     data,
