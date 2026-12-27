@@ -42,6 +42,27 @@ const belongsToPet = (petId: string) => (eb: ExpressionBuilder<DB, 'asset_pet'>)
     ),
   ]);
 
+// handleRecognizePet stops at the owner's pet, before it looks at viewers. Drop this filter if that changes.
+const hasUnsettledTrack = (eb: ExpressionBuilder<DB, 'asset_pet'>) =>
+  eb.or([
+    eb('asset_pet.petId', 'is', null),
+    eb.exists(
+      eb
+        .selectFrom('pet')
+        .select('pet.id')
+        .whereRef('pet.id', '=', 'asset_pet.petId')
+        .where('pet.featurePetAssetId', 'is', null),
+    ),
+    eb.exists(
+      eb
+        .selectFrom('asset_pet as track')
+        .select('track.id')
+        .whereRef('track.assetId', '=', 'asset_pet.assetId')
+        .whereRef('track.trackId', '=', 'asset_pet.trackId')
+        .whereRef('track.petId', 'is distinct from', 'asset_pet.petId'),
+    ),
+  ]);
+
 @Injectable()
 export class PetRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -176,6 +197,7 @@ export class PetRepository {
       .innerJoin('asset', 'asset.id', 'asset_pet.assetId')
       .select('asset_pet.id')
       .where('asset_pet.isRejected', '=', false)
+      .where(hasUnsettledTrack)
       .$if(options.assetIds !== undefined, (qb) => qb.where('asset_pet.assetId', 'in', options.assetIds!))
       .$if(!!options.albumId, (qb) =>
         qb.where((eb) =>

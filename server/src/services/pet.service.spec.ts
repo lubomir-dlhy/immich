@@ -971,6 +971,20 @@ describe(PetService.name, () => {
     expect(mocks.pet.assign).not.toHaveBeenCalled();
   });
 
+  it('does nothing for viewers once the track has a pet, which getSightingsForSharedRecognition relies on', async () => {
+    const petId = '60000000-0000-4000-8000-000000000006';
+    mocks.pet.getSightingForRecognition.mockResolvedValue({ ...sighting, petId });
+    mocks.pet.getTrackPetId.mockResolvedValue(petId);
+    mocks.pet.getAdditionalAccessUserIds.mockResolvedValue(['50000000-0000-4000-8000-000000000001']);
+    mocks.pet.search.mockResolvedValue([]);
+    mocks.pet.searchIdentityCandidates.mockResolvedValue([{ petId, distance: 0.05 }]);
+
+    await expect(sut.handleRecognizePet({ id: sighting.id, deferred: false })).resolves.toBe(JobStatus.Success);
+
+    expect(mocks.pet.assign).toHaveBeenCalledWith(sighting.id, petId);
+    expect(mocks.pet.assignIdentity).not.toHaveBeenCalled();
+  });
+
   it('assigns an owner sighting using multi-example identity matching', async () => {
     const mikiId = '60000000-0000-4000-8000-000000000005';
     mocks.pet.getSightingForRecognition.mockResolvedValue(sighting);
