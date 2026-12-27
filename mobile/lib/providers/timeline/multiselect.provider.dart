@@ -1,5 +1,7 @@
 // ignore_for_file: use-ref-and-state-synchronously
 
+import 'dart:collection';
+
 import 'package:collection/collection.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -81,6 +83,15 @@ class MultiSelectNotifier extends Notifier<MultiSelectState> {
     }
 
     state = state.copyWith(selectedAssets: state.selectedAssets.where((a) => a != asset).toSet());
+  }
+
+  void replaceAssets(Iterable<BaseAsset> previous, Iterable<BaseAsset> next) {
+    final selected = state.selectedAssets;
+    // Equal assets can differ in hashCode (localId), but never in id
+    final removed = HashSet<BaseAsset>(equals: (a, b) => a == b, hashCode: (asset) => asset.id.hashCode)
+      ..addAll(previous.where(selected.contains));
+
+    state = state.copyWith(selectedAssets: {...selected.where((asset) => !removed.contains(asset)), ...next});
   }
 
   void toggleAssetSelection(BaseAsset asset) {
