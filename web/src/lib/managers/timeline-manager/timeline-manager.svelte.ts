@@ -29,7 +29,7 @@ import {
   type TimelineYearMonth,
 } from '#lib/utils/timeline-util.ts';
 import { AssetOrder, AssetOrderBy, AssetVisibility, type AssetResponseDto } from '@immich/sdk';
-import { clamp, isEqual } from 'lodash-es';
+import { clamp, isEqualWith } from 'lodash-es';
 import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 import { isMismatched, updateObject } from './internal/utils.svelte';
 import { TimelineDay } from './timeline-day.svelte';
@@ -51,6 +51,11 @@ type ViewportTopMonthIntersection = {
   // Where month bottom is in viewport (0 = viewport top, 1 = viewport bottom)
   monthBottomViewportRatio: number;
 };
+
+const compareSets = (a: unknown, b: unknown) =>
+  // eslint-disable-next-line unicorn/prefer-set-methods
+  a instanceof Set && b instanceof Set ? a.size === b.size && [...a].every((item) => b.has(item)) : undefined;
+
 export class TimelineManager extends VirtualScrollManager {
   override bottomSectionHeight = $state(60);
 
@@ -331,7 +336,7 @@ export class TimelineManager extends VirtualScrollManager {
     if (options.deferInit) {
       return;
     }
-    if (this.#options !== TimelineManager.#INIT_OPTIONS && isEqual(this.#options, options)) {
+    if (this.#options !== TimelineManager.#INIT_OPTIONS && isEqualWith(this.#options, options, compareSets)) {
       return;
     }
 
