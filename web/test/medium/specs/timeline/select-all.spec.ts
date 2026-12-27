@@ -23,7 +23,7 @@ test.describe('select all', () => {
           ? { status: 500, json: { message: 'Server error', statusCode: 500 } }
           : { json: data.timeBucket(params.timeBucket, params) },
     });
-    await page.setViewportSize({ width: 800, height: 300 });
+    await page.setViewportSize({ width: 1280, height: 300 });
     await page.goto(Route.photos());
     await app.timeline.select(assets[0]);
 
