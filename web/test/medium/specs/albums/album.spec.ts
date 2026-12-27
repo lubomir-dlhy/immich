@@ -208,3 +208,38 @@ test('trashing from the viewer removes the asset from the album and advances', a
   await expect(app.timeline.thumbnail(next)).toBeVisible();
   expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [asset.id], force: false } });
 });
+
+test('leaving right after assets are deleted on another device refreshes the album', async ({
+  page,
+  data,
+  api,
+  app,
+}) => {
+  const [first, second, kept] = [3, 2, 1].map((day) =>
+    factory.asset({ fileCreatedAt: `2025-06-0${day}T12:00:00.000Z` }),
+  );
+  data.addAssets([first, second, kept]);
+  const album = factory.album();
+  data.addAlbums(album).addToAlbum(album.id, [first, second, kept]);
+  await page.goto(Route.albums());
+  await page
+    .locator(`a[href="${Route.viewAlbum(album)}"]`)
+    .last()
+    .click();
+  await expect(app.timeline.thumbnail(kept)).toBeVisible();
+
+  data.deleteAssets([first.id], true);
+  api.emit('on_asset_delete', first.id);
+  await expect(app.timeline.thumbnail(first)).toHaveCount(0);
+  await expect.poll(() => api.getAlbumInfo.calls.length).toBeGreaterThan(1);
+  const calls = api.getAlbumInfo.calls.length;
+  data.deleteAssets([second.id], true);
+  api.emit('on_asset_delete', second.id);
+  await page.goBack();
+  await expect(page).toHaveURL(Route.albums());
+
+  await expect.poll(() => api.getAlbumInfo.calls.length).toBeGreaterThan(calls);
+  await page.goForward();
+  await expect(app.timeline.thumbnail(kept)).toBeVisible();
+  await expect(app.timeline.thumbnail(second)).toHaveCount(0);
+});

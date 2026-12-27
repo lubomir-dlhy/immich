@@ -23,6 +23,21 @@ const addMemories = (data: MockData, assetCounts: number[]) => {
 };
 
 test.describe('memory viewer', () => {
+  test('skips neighbors deleted together on another device', async ({ page, data, api, app }) => {
+    const [memory] = addMemories(data, [4]);
+    const [other, open, next, survivor] = memory.assets;
+    await page.goto(Route.viewMemory({ id: memory.id, assetId: open.id }));
+    await expect.poll(() => app.memory.currentAssetId()).toBe(open.id);
+    await expect(app.memory.root).toBeVisible();
+
+    for (const asset of [other, open, next]) {
+      api.emit('on_asset_delete', asset.id);
+    }
+
+    await expect.poll(() => app.memory.currentAssetId()).toBe(survivor.id);
+    await expect(app.memory.root).toBeVisible();
+  });
+
   test('walks through every asset across memories with buttons and arrow keys', async ({ page, data, app }) => {
     const assets = data.addTimeline({ years: 3 });
     data.addMemories(

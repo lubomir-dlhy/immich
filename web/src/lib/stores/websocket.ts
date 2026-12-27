@@ -1,3 +1,4 @@
+import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { resourceManager } from '#lib/managers/resource-manager.svelte.ts';
@@ -17,7 +18,7 @@ import {
   type SyncAssetEditV1,
   type SyncAssetV2,
 } from '@immich/sdk';
-import { isEqual } from 'lodash-es';
+import { isEqual, throttle } from 'lodash-es';
 import { io, type Socket } from 'socket.io-client';
 import { get, writable } from 'svelte/store';
 import { page } from '$app/state';
@@ -66,6 +67,17 @@ export const websocketStore = {
 
 export const websocketEvents = createEventEmitter(websocket);
 
+let deletedAssetIds: string[] = [];
+const emitDeletedAssets = throttle(() => {
+  const ids = deletedAssetIds;
+  deletedAssetIds = [];
+  if (authManager.authenticated) {
+    eventManager.emit('AssetsDelete', ids);
+  }
+}, 1000);
+
+export const flushDeletedAssets = () => emitDeletedAssets.flush();
+
 websocket
   .on('connect', () => {
     resourceManager.handleConnect();
@@ -111,7 +123,13 @@ websocket
     void queryClient.invalidateQueries({ queryKey: QueryKeys.adminUsers({ withDeleted: true }), exact: true });
     eventManager.emit('UserAdminDeleted', { id });
   })
-  .on('on_asset_delete', (asset) => eventManager.emit('AssetsDelete', [asset]))
+  .on('on_asset_delete', (id) => {
+    deletedAssetIds.push(id);
+    emitDeletedAssets();
+    if (assetViewerManager.isViewing) {
+      flushDeletedAssets();
+    }
+  })
   .on('on_asset_trash', (assets) => eventManager.emit('AssetsDelete', assets))
   .on('on_asset_update', (asset) => eventManager.emit('AssetUpdate', asset))
   .on('on_person_thumbnail', (id) => {

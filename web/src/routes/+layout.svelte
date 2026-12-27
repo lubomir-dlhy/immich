@@ -8,7 +8,12 @@
   import { Route } from '#lib/route.ts';
   import { lang, locale } from '#lib/stores/preferences.store.ts';
   import { sidebarStore } from '#lib/stores/sidebar.svelte.ts';
-  import { closeWebsocketConnection, openWebsocketConnection, websocketStore } from '#lib/stores/websocket.ts';
+  import {
+    closeWebsocketConnection,
+    flushDeletedAssets,
+    openWebsocketConnection,
+    websocketStore,
+  } from '#lib/stores/websocket.ts';
   import { maintenanceShouldRedirect } from '#lib/utils/maintenance.ts';
   import { getUiTranslations } from '#lib/utils/ui-translations.ts';
   import { getServerConfig } from '@immich/sdk';
@@ -151,6 +156,8 @@
   eventManager.emit('AppInit');
 
   beforeNavigate(({ from, to, shallow, type }) => {
+    flushDeletedAssets();
+
     if (shallow && type === 'goto') return;
 
     if (sidebarStore.isOpen) {
