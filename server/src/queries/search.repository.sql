@@ -252,6 +252,23 @@ where
 begin
 set
   local vchordrq.probes = 1
+select
+  "asset_face"."id"
+from
+  "asset_face"
+  inner join "asset" on "asset"."id" = "asset_face"."assetId"
+where
+  "asset"."ownerId" in (
+    select
+      "user"."id"
+    from
+      "user"
+    where
+      "user"."clusterGroupId" = $1
+  )
+  and "asset"."deletedAt" is null
+limit
+  250
 with
   "cte" as (
     select
@@ -263,27 +280,28 @@ with
       inner join "asset" on "asset"."id" = "asset_face"."assetId"
       inner join "face_search" on "face_search"."faceId" = "asset_face"."id"
     where
-      "asset"."ownerId" in (
+      "asset_face"."id" = any ($2::uuid[])
+      and "asset"."ownerId" in (
         select
           "user"."id"
         from
           "user"
         where
-          "user"."clusterGroupId" = $2
+          "user"."clusterGroupId" = $3
       )
       and "asset"."deletedAt" is null
     order by
-      "distance"
+      (face_search.embedding <=> $4) + 0
     limit
-      $3
+      $5
   )
 select
   *
 from
   "cte"
 where
-  "cte"."distance" <= $4
-rollback
+  "cte"."distance" <= $6
+commit
 
 -- SearchRepository.searchPlaces
 select
