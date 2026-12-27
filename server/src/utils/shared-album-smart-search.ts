@@ -33,23 +33,26 @@ export const getSharedAlbumScope = (
   return sharedAlbumWithUserId && !searchesOutsideScope ? { userIds, userId: sharedAlbumWithUserId } : undefined;
 };
 
-// may contain more than the user can see: the search query itself still checks access
-const candidateIds = ({ userIds, userId }: SharedAlbumScope) => {
+const MAX_CANDIDATES = 5000;
+const MAX_SHARED_BY_OTHERS = 1000;
+
+const ownPhotos = ({ userIds }: SharedAlbumScope) => {
   const eb = expressionBuilder<DB>();
-  return eb
-    .selectFrom('asset as candidate')
-    .select('candidate.id')
-    .where('candidate.ownerId', '=', anyUuid(userIds))
-    .unionAll(
-      eb
-        .selectFrom('album_user')
-        .innerJoin('album_asset', 'album_asset.albumId', 'album_user.albumId')
-        .select('album_asset.assetId as id')
-        .where('album_user.userId', '=', userId),
-    );
+  return eb.selectFrom('asset').select('asset.id').where('asset.ownerId', '=', anyUuid(userIds));
 };
 
-// walking the vector index reads about (page size * library / candidates) rows, exact ranking reads all candidates
+// may contain more than the user can see: the search query itself still checks access
+const albumPhotos = ({ userId }: SharedAlbumScope) => {
+  const eb = expressionBuilder<DB>();
+  return eb
+    .selectFrom('album_user')
+    .innerJoin('album_asset', 'album_asset.albumId', 'album_user.albumId')
+    .select('album_asset.assetId as id')
+    .where('album_user.userId', '=', userId);
+};
+
+// Sets the index probes and returns a condition for ranking few photos exactly, or undefined to walk the vector index.
+// Without table statistics reltuples is -1 or 0, which keeps the vector index.
 export const prepareSmartSearch = async (trx: Transaction<DB>, scope?: SharedAlbumScope) => {
   const clipProbes = probes[VectorIndex.Clip];
   if (!scope) {
@@ -57,16 +60,29 @@ export const prepareSmartSearch = async (trx: Transaction<DB>, scope?: SharedAlb
     return;
   }
 
-  const { rows } = await sql<{ isSmall: boolean }>`
+  // walking reads about (page size * library / candidates) rows, exact ranking reads all candidates
+  const limit = sql`(
+    select least(${sql.lit(MAX_CANDIDATES)}, floor(sqrt(150 * greatest(reltuples, 0))))::int
+    from pg_class where oid = 'smart_search'::regclass
+  )`;
+  const { rows } = await sql<{ sharedByOthers: string[] | null }>`
+    with
+      own as materialized (${ownPhotos(scope)} limit ${limit} + 1),
+      shared as materialized (${albumPhotos(scope)} limit ${limit} + 1)
     select
       set_config('vchordrq.probes', ${String(clipProbes)}, true),
-      not exists (
-        select from (${candidateIds(scope)}) as candidates
-        offset (select sqrt(150 * greatest(reltuples, 0)) from pg_class where oid = 'smart_search'::regclass)
-      ) as "isSmall"
+      case
+        when greatest((select count(*) from own), (select count(*) from shared)) <= ${limit}
+        then to_json(array(select id from shared except select id from own limit ${sql.lit(MAX_SHARED_BY_OTHERS + 1)}))
+      end as "sharedByOthers"
   `.execute(trx);
-  // an array is built once, `in (subquery)` can be repeated for every row of a joined filter
-  return rows[0].isSmall ? sql<string>`any(array(${candidateIds(scope)}))` : undefined;
+  const { sharedByOthers } = rows[0];
+  if (!sharedByOthers || sharedByOthers.length > MAX_SHARED_BY_OTHERS) {
+    return;
+  }
+
+  const eb = expressionBuilder<DB, 'asset'>();
+  return eb.or([eb('asset.ownerId', '=', anyUuid(scope.userIds)), eb('asset.id', '=', anyUuid(sharedByOthers))]);
 };
 
 // an expression that is not the plain distance keeps the planner off the approximate vector index

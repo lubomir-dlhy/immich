@@ -356,7 +356,7 @@ export class SearchRepository {
       const items = await searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
-        .$if(!!candidates, (qb) => qb.where('asset.id', '=', candidates!))
+        .$if(!!candidates, (qb) => qb.where(candidates!))
         .orderBy(smartSearchOrder(sql`smart_search.embedding <=> ${options.embedding}`, !!candidates))
         .limit(pagination.size + 1)
         .offset((pagination.page - 1) * pagination.size)
@@ -630,7 +630,7 @@ export class SearchRepository {
         .select(distance.as('distance'))
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
         .$if(!!cursor, (qb) => qb.where(distance, '>', cursor!.distance))
-        .$if(!!candidates, (qb) => qb.where('asset.id', '=', candidates!))
+        .$if(!!candidates, (qb) => qb.where(candidates!))
         // no id tie-break: a secondary sort key keeps the query from using the vector index
         .orderBy(smartSearchOrder(distance, !!candidates))
         .limit(pagination.take + 1)

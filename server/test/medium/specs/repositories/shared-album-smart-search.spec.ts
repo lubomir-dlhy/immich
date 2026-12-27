@@ -1,14 +1,19 @@
 import { Kysely, sql } from 'kysely';
 import { SearchFilter } from 'src/dtos/search.dto.js';
 import { AlbumUserRole, AssetVisibility, VectorIndex } from 'src/enum.js';
-import { DatabaseRepository, getVectorExtension, probes } from 'src/repositories/database.repository.js';
+import { DatabaseRepository, getVectorExtension } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { vectorIndexQuery } from 'src/utils/database.js';
-import { prepareSmartSearch } from 'src/utils/shared-album-smart-search.js';
+import { searchAssetBuilderLegacy, vectorIndexQuery } from 'src/utils/database.js';
+import {
+  getSharedAlbumScope,
+  getSharedAlbumScopeLegacy,
+  prepareSmartSearch,
+} from 'src/utils/shared-album-smart-search.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { newUuid } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 const LIBRARY_SIZE = 3000;
@@ -19,6 +24,7 @@ interface Search {
   userIds: string[];
   viewerId: string;
   isElevated?: boolean;
+  withDeleted?: boolean;
   isSharedAlbumSearchEnabled?: boolean;
 }
 
@@ -53,7 +59,13 @@ const byDistance = async (ids: string[]) => {
   return rows.map(({ id }) => id);
 };
 
-const searchLegacy = async ({ userIds, viewerId, isElevated, isSharedAlbumSearchEnabled = true }: Search) => {
+const searchLegacy = async ({
+  userIds,
+  viewerId,
+  isElevated,
+  withDeleted,
+  isSharedAlbumSearchEnabled = true,
+}: Search) => {
   const { searchRepository } = setup();
   const ids: string[] = [];
   for (let page = 1, hasNextPage = true; hasNextPage; page++) {
@@ -64,6 +76,7 @@ const searchLegacy = async ({ userIds, viewerId, isElevated, isSharedAlbumSearch
         embedding,
         viewingUserId: viewerId,
         visibility: isElevated ? undefined : 'not-locked',
+        withDeleted,
         sharedAlbumWithUserId: isSharedAlbumSearchEnabled ? viewerId : undefined,
       },
     );
@@ -74,8 +87,8 @@ const searchLegacy = async ({ userIds, viewerId, isElevated, isSharedAlbumSearch
 };
 
 const searchV3 = async (
-  { userIds, viewerId, isElevated, isSharedAlbumSearchEnabled = true }: Search,
-  filter: SearchFilter = notTrashed,
+  { userIds, viewerId, isElevated, withDeleted, isSharedAlbumSearchEnabled = true }: Search,
+  filter: SearchFilter = withDeleted ? {} : notTrashed,
 ) => {
   const { searchRepository } = setup();
   const ids: string[] = [];
@@ -116,7 +129,7 @@ beforeAll(async () => {
     .raw(vectorIndexQuery({ vectorExtension, table: 'smart_search', indexName: VectorIndex.Clip, lists: LISTS }))
     .execute(database);
   await sql`analyze`.execute(database);
-});
+}, 60_000);
 
 describe('shared album smart search (fork)', () => {
   describe.each([
@@ -214,21 +227,132 @@ describe('shared album smart search (fork)', () => {
     await expect(searchV3({ userIds: [viewer.id], viewerId: viewer.id }, {})).resolves.toEqual([own.id]);
   });
 
-  it('should not narrow a search of an album outside the shared scope', async () => {
+  it('should leave favorite and album searches on the vector index', () => {
+    const userId = newUuid();
+    const legacy = { userIds: [userId], embedding, sharedAlbumWithUserId: userId };
+    const scope = { userIds: [userId], lockedOwnerId: userId, sharedAlbumWithUserId: userId };
+    const albumIds = { any: [newUuid()] };
+    const isFavorite = { eq: true };
+
+    expect(getSharedAlbumScopeLegacy(legacy)).toEqual({ userIds: [userId], userId });
+    expect(getSharedAlbumScopeLegacy({ ...legacy, isFavorite: false })).toBeUndefined();
+    expect(getSharedAlbumScopeLegacy({ ...legacy, albumIds: albumIds.any })).toBeUndefined();
+    expect(getSharedAlbumScope({ filter: {} }, scope)).toEqual({ userIds: [userId], userId });
+    for (const branch of [{ albumIds }, { isFavorite }]) {
+      expect(getSharedAlbumScope({ filter: branch }, scope)).toBeUndefined();
+      expect(getSharedAlbumScope({ filter: { or: [branch, { isOffline: { eq: true } }] } }, scope)).toBeUndefined();
+    }
+  });
+
+  it("should match today's access rules for random libraries", { timeout: 60_000 }, async () => {
+    const { ctx } = setup();
+    let seed = 1;
+    const random = (max: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return Math.floor((seed / 2_147_483_648) * max);
+    };
+
+    const users: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { user } = await ctx.newUser();
+      users.push(user.id);
+    }
+    const visibilities = Object.values(AssetVisibility);
+    const assets: { id: string; ownerId: string; visibility: AssetVisibility; deletedAt: Date | null }[] = [];
+    for (let i = 0; i < 60; i++) {
+      const dto = {
+        ownerId: users[random(4)],
+        visibility: visibilities[random(8)] ?? AssetVisibility.Timeline,
+        deletedAt: random(6) === 0 ? new Date() : null,
+        isOffline: random(8) === 0,
+      };
+      const { asset } = await ctx.newAsset(dto);
+      assets.push({ id: asset.id, ...dto });
+    }
+    const albums: { assetIds: Set<string>; members: Set<string>; isDeleted: boolean }[] = [];
+    for (let i = 0; i < 8; i++) {
+      const ownerId = users[random(4)];
+      const assetIds = assets.filter(() => random(5) === 0).map(({ id }) => id);
+      const { album } = await ctx.newAlbum({ ownerId }, assetIds);
+      const members = new Set([ownerId]);
+      for (const userId of users) {
+        const membership = userId === ownerId ? 0 : random(4);
+        if (membership < 2) {
+          continue;
+        }
+        await ctx.newAlbumUser({ albumId: album.id!, userId, role: AlbumUserRole.Viewer });
+        members.add(userId);
+        if (membership !== 3) {
+          continue;
+        }
+
+        await database.deleteFrom('album_user').where('albumId', '=', album.id!).where('userId', '=', userId).execute();
+        members.delete(userId);
+      }
+      const isDeleted = random(4) === 0;
+      if (isDeleted) {
+        await ctx.softDeleteAlbum(album.id!);
+      }
+      albums.push({ assetIds: new Set(assetIds), members, isDeleted });
+    }
+    await addEmbeddings(users);
+
+    for (const viewerId of users) {
+      for (const userIds of [[viewerId], [viewerId, users.find((id) => id !== viewerId)!]]) {
+        for (const isElevated of [false, true]) {
+          for (const [isSharedAlbumSearchEnabled, withDeleted] of [
+            [true, false],
+            [true, true],
+            [false, false],
+          ]) {
+            const canSee = (asset: (typeof assets)[number]) =>
+              (userIds.includes(asset.ownerId) ||
+                (isSharedAlbumSearchEnabled &&
+                  albums.some(
+                    (album) => !album.isDeleted && album.members.has(viewerId) && album.assetIds.has(asset.id),
+                  ))) &&
+              (asset.visibility !== AssetVisibility.Locked || (isElevated && asset.ownerId === viewerId)) &&
+              (!asset.deletedAt || (withDeleted && userIds.includes(asset.ownerId)));
+            const expected = await byDistance(assets.filter((asset) => canSee(asset)).map(({ id }) => id));
+            const options = { userIds, viewerId, isElevated, withDeleted, isSharedAlbumSearchEnabled };
+            const current = await searchAssetBuilderLegacy(database, {
+              userIds,
+              viewingUserId: viewerId,
+              visibility: isElevated ? undefined : 'not-locked',
+              withDeleted,
+              sharedAlbumWithUserId: isSharedAlbumSearchEnabled ? viewerId : undefined,
+            })
+              .select('asset.id')
+              .execute();
+
+            expect(new Set(current.map(({ id }) => id))).toEqual(new Set(expected));
+            if (isSharedAlbumSearchEnabled) {
+              await expect(searchLegacy(options)).resolves.toEqual(expected);
+              await expect(searchV3(options)).resolves.toEqual(expected);
+            } else {
+              const ids = [...(await searchLegacy(options)), ...(await searchV3(options))];
+              expect(ids.filter((id) => !expected.includes(id))).toEqual([]);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it.each([-1, 0, 1])('should fall back to the vector index when reltuples is %i', async (reltuples) => {
     const { ctx } = setup();
     const { user: viewer } = await ctx.newUser();
-    const { user: owner } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: owner.id });
-    const { album } = await ctx.newAlbum({ ownerId: owner.id }, [asset.id]);
-    await addEmbeddings([owner.id]);
+    for (let i = 0; i < 13; i++) {
+      await ctx.newAsset({ ownerId: viewer.id });
+    }
 
-    probes[VectorIndex.Clip] = LISTS;
-    onTestFinished(() => void (probes[VectorIndex.Clip] = 1));
-
-    const options = { userIds: [viewer.id], viewerId: viewer.id };
-    const albumIds = { any: [album.id!] };
-    await expect(searchV3(options, { albumIds })).resolves.toEqual([asset.id]);
-    await expect(searchV3(options, { or: [{ albumIds }, { isOffline: { eq: true } }] })).resolves.toEqual([asset.id]);
+    const condition = await database.transaction().execute(async (trx) => {
+      await sql`update pg_class set reltuples = ${reltuples} where oid = 'smart_search'::regclass`.execute(trx);
+      const result = await prepareSmartSearch(trx, { userIds: [viewer.id], userId: viewer.id });
+      await sql`update pg_class set reltuples = ${LIBRARY_SIZE} where oid = 'smart_search'::regclass`.execute(trx);
+      return result;
+    });
+    expect(condition).toBeUndefined();
   });
 
   it('should keep using the vector index when the user sees many photos', async () => {
