@@ -10,10 +10,8 @@ export const selectAllMonths = async (timelineManager: TimelineManager, assetInt
   const signal = assetInteraction.startSelectAll();
   const { months } = timelineManager;
   const loads = new Map<TimelineMonth, Promise<void>>();
-  const ownLoads = new Set<TimelineMonth>();
-  const loadedMonths: TimelineMonth[] = [];
-  let nextIndex = 0;
-  let activeLoads = 0;
+  const pending: TimelineMonth[] = [];
+  let isComplete = true;
 
   const isCancelled = () =>
     signal.aborted ||
@@ -21,39 +19,17 @@ export const selectAllMonths = async (timelineManager: TimelineManager, assetInt
     !timelineManager.isInitialized ||
     timelineManager.months !== months;
 
-  const loadMonth = async (month: TimelineMonth) => {
-    let status;
-    do {
-      if (!month.loader?.loading) {
-        ownLoads.add(month);
-      }
-      status = await timelineManager.loadTimelineMonth(month.yearMonth);
-    } while (status === 'CANCELED' && !isCancelled());
-    ownLoads.delete(month);
-  };
-
-  const startLoads = () => {
-    while (activeLoads < MAX_CONCURRENT_LOADS && nextIndex < months.length && !isCancelled()) {
-      const month = months[nextIndex++];
-      if (month.isLoaded) {
-        continue;
-      }
-      activeLoads++;
-      loads.set(
-        month,
-        loadMonth(month).finally(() => {
-          activeLoads--;
-          startLoads();
-        }),
-      );
-    }
+  const loadMonth = (month: TimelineMonth) => {
+    const load = loads.get(month) ?? timelineManager.loadTimelineMonth(month.yearMonth, { cancelable: false });
+    loads.set(month, load);
+    return load;
   };
 
   const updateSelection = throttle(() => {
     if (isCancelled()) {
       return;
     }
-    for (const month of loadedMonths.splice(0)) {
+    for (const month of pending.splice(0)) {
       assetInteraction.selectAssets([...month.assetsIterator()]);
       for (const day of month.timelineDays) {
         assetInteraction.addGroupToMultiselectGroup(day.groupTitle);
@@ -61,28 +37,26 @@ export const selectAllMonths = async (timelineManager: TimelineManager, assetInt
     }
   }, SELECTION_UPDATE_INTERVAL);
 
-  signal.addEventListener('abort', () => {
-    updateSelection.cancel();
-    for (const month of ownLoads) {
-      if (!month.isInOrNearViewport) {
-        month.cancel();
-      }
-    }
-  });
-
-  startLoads();
-  for (const month of months) {
+  for (const [index, month] of months.entries()) {
     if (!month.isLoaded) {
-      await (loads.get(month) ?? loadMonth(month));
+      for (const upcoming of months.slice(index, index + MAX_CONCURRENT_LOADS)) {
+        void loadMonth(upcoming);
+      }
+      await loadMonth(month);
     }
+
     if (isCancelled()) {
       if (!signal.aborted) {
         assetInteraction.clear();
       }
       return;
     }
-    loadedMonths.push(month);
+
+    isComplete &&= month.isLoaded;
+    pending.push(month);
     updateSelection();
   }
+
   updateSelection.flush();
+  assetInteraction.selectAll = isComplete;
 };

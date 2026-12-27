@@ -92,7 +92,6 @@ describe('selectAllAssets', () => {
     await release(12);
     await release(9);
     await release(10);
-    await release(8);
     expect(selectedIds()).toEqual(monthIds(12));
     releaseAll();
     await selection;
@@ -144,7 +143,7 @@ describe('selectAllAssets', () => {
     await selection;
   });
 
-  test('stops and cancels its requests when the selection is cleared', async () => {
+  test('adds nothing and starts no more requests after the selection is cleared', async () => {
     holdRequests = true;
     const selection = selectAllAssets(timelineManager, assetInteraction);
     await release(12);
@@ -152,9 +151,9 @@ describe('selectAllAssets', () => {
     await vi.waitFor(() => expect(held.size).toBe(3));
 
     assetInteraction.clear();
-    expect(loadingMonths()).toHaveLength(0);
     releaseAll();
     await selection;
+    await vi.waitFor(() => expect(loadingMonths()).toHaveLength(0));
 
     expect(selectedIds()).toEqual([]);
     expect(assetInteraction.selectedGroup.size).toBe(0);
@@ -177,7 +176,7 @@ describe('selectAllAssets', () => {
     expect(selectedIds()).toEqual([picked.id]);
   });
 
-  test('can start again right after a cancel', async () => {
+  test('can start again right after a cancel', async ({ logger }) => {
     holdRequests = true;
     const cancelled = selectAllAssets(timelineManager, assetInteraction);
     await release(12);
@@ -190,6 +189,8 @@ describe('selectAllAssets', () => {
 
     expect(selectedIds()).toEqual(allIds());
     expect(assetInteraction.selectAll).toBe(true);
+    expect(requested).toHaveLength(MONTH_COUNT);
+    expect(logger.error.calls).toHaveLength(0);
   });
 
   test('ignores a second start while it is running', async () => {
@@ -244,7 +245,7 @@ describe('selectAllAssets', () => {
     expect(assetInteraction.selectAll).toBe(false);
   });
 
-  test('reports a month that fails to load once and recovers on the next try', async ({ logger }) => {
+  test('does not look complete when a month fails and picks it up on the next try', async ({ logger }) => {
     const toast = vi.spyOn(toastManager, 'danger');
     failing.add(bucket(7));
     await selectAllAssets(timelineManager, assetInteraction);
@@ -252,21 +253,24 @@ describe('selectAllAssets', () => {
     expect(toast).toHaveBeenCalledOnce();
     expect(logger.error).toHaveBeenCalledWith(/handleError/);
     expect(selectedIds()).toEqual(allIds().filter((id) => !monthIds(7).includes(id)));
+    expect(assetInteraction.selectAll).toBe(false);
 
     failing.clear();
-    assetInteraction.clear();
     await selectAllAssets(timelineManager, assetInteraction);
 
-    expect(selectedIds()).toEqual(allIds());
+    expect(selectedIds().toSorted()).toEqual(allIds().toSorted());
+    expect(assetInteraction.selectAll).toBe(true);
+    expect(requested).toHaveLength(MONTH_COUNT + 1);
   });
 
-  test('loads a month again when scrolling cancels it', async ({ logger }) => {
+  test('keeps loading a month that is scrolled out of view', async ({ logger }) => {
     holdRequests = true;
     const selection = selectAllAssets(timelineManager, assetInteraction);
     await release(12);
     await vi.waitFor(() => expect(held.size).toBe(3));
 
     timelineManager.months[1].cancel();
+    expect(loadingMonths()).toHaveLength(3);
     releaseAll();
     await selection;
 
@@ -274,7 +278,7 @@ describe('selectAllAssets', () => {
     expect(logger.error.calls).toHaveLength(0);
   });
 
-  test('follows assets that arrive and disappear while it is running', async () => {
+  test('leaves out an asset that is deleted before the counter is updated', async () => {
     holdRequests = true;
     const selection = selectAllAssets(timelineManager, assetInteraction);
     await release(12);
@@ -289,5 +293,20 @@ describe('selectAllAssets', () => {
     await selection;
 
     expect(selectedIds()).toEqual([...allIds().filter((id) => id !== removed), added.id]);
+  });
+
+  test('does not load further ahead while one month is slow', async () => {
+    holdRequests = true;
+    const selection = selectAllAssets(timelineManager, assetInteraction);
+    await release(11);
+    await release(10);
+    await vi.waitFor(() => expect(loadingMonths()).toHaveLength(1));
+
+    expect(requested).toHaveLength(3);
+    expect(selectedIds()).toEqual([]);
+    releaseAll();
+    await selection;
+
+    expect(selectedIds()).toEqual(allIds());
   });
 });
