@@ -14,6 +14,7 @@ import { anyUuid } from 'src/utils/database.js';
 interface SharedAlbumScope {
   userIds: string[];
   userId: string;
+  usesTextPattern?: boolean;
 }
 
 export const getSharedAlbumScopeLegacy = (
@@ -27,10 +28,15 @@ export const getSharedAlbumScope = (
   { filter = {} }: AssetSearchBuilderV3Options,
   { userIds, sharedAlbumWithUserId }: AssetSearchScope,
 ): SharedAlbumScope | undefined => {
-  const searchesOutsideScope = [filter, ...(filter.or ?? [])].some(
-    (branch) => branch.isFavorite || isAlbumConfined(branch),
+  const branches = [filter, ...(filter.or ?? [])];
+  if (!sharedAlbumWithUserId || branches.some((branch) => branch.isFavorite || isAlbumConfined(branch))) {
+    return;
+  }
+
+  const usesTextPattern = branches.some(
+    (branch) => !!(branch.description || branch.originalFileName || branch.originalPath),
   );
-  return sharedAlbumWithUserId && !searchesOutsideScope ? { userIds, userId: sharedAlbumWithUserId } : undefined;
+  return { userIds, userId: sharedAlbumWithUserId, usesTextPattern };
 };
 
 const MAX_CANDIDATES = 5000;
@@ -65,7 +71,9 @@ export const prepareSmartSearch = async (trx: Transaction<DB>, scope?: SharedAlb
     select least(${sql.lit(MAX_CANDIDATES)}, floor(sqrt(150 * greatest(reltuples, 0))))::int
     from pg_class where oid = 'smart_search'::regclass
   )`;
-  // a cached generic plan can be many times slower than one made for this user's photos
+  // a cached generic plan can be many times slower than one made for this user's photos,
+  // but forcing custom plans also plans f_unaccent again for every row a text pattern is matched against
+  const planCacheMode = scope.usesTextPattern ? sql`current_setting('plan_cache_mode')` : sql`'force_custom_plan'`;
   const { rows } = await sql<{ sharedByOthers: string[] | null }>`
     with
       own as materialized (${ownPhotos(scope)} limit ${limit} + 1),
@@ -81,7 +89,7 @@ export const prepareSmartSearch = async (trx: Transaction<DB>, scope?: SharedAlb
       set_config('vchordrq.probes', ${String(clipProbes)}, true),
       set_config(
         'plan_cache_mode',
-        case when exists (select from few) then 'force_custom_plan' else current_setting('plan_cache_mode') end,
+        case when exists (select from few) then ${planCacheMode} else current_setting('plan_cache_mode') end,
         true
       ),
       (select to_json("sharedByOthers") from few) as "sharedByOthers"

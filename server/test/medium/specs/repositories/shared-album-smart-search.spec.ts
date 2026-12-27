@@ -237,7 +237,10 @@ describe('shared album smart search (fork)', () => {
     expect(getSharedAlbumScopeLegacy(legacy)).toEqual({ userIds: [userId], userId });
     expect(getSharedAlbumScopeLegacy({ ...legacy, isFavorite: false })).toBeUndefined();
     expect(getSharedAlbumScopeLegacy({ ...legacy, albumIds: albumIds.any })).toBeUndefined();
-    expect(getSharedAlbumScope({ filter: {} }, scope)).toEqual({ userIds: [userId], userId });
+    expect(getSharedAlbumScope({ filter: {} }, scope)).toEqual({ userIds: [userId], userId, usesTextPattern: false });
+    expect(getSharedAlbumScope({ filter: { or: [{ description: { like: 'a' } }] } }, scope)).toMatchObject({
+      usesTextPattern: true,
+    });
     for (const branch of [{ albumIds }, { isFavorite }]) {
       expect(getSharedAlbumScope({ filter: branch }, scope)).toBeUndefined();
       expect(getSharedAlbumScope({ filter: { or: [branch, { isOffline: { eq: true } }] } }, scope)).toBeUndefined();
@@ -358,14 +361,15 @@ describe('shared album smart search (fork)', () => {
   it('should plan every exact ranking for its own photos and leave other searches alone', async () => {
     const { ctx } = setup();
     const { user: viewer } = await ctx.newUser();
-    const planCacheMode = (userIds: string[]) =>
+    const planCacheMode = (userIds: string[], usesTextPattern = false) =>
       database.transaction().execute(async (trx) => {
-        await prepareSmartSearch(trx, { userIds, userId: viewer.id });
+        await prepareSmartSearch(trx, { userIds, userId: viewer.id, usesTextPattern });
         const { rows } = await sql<{ mode: string }>`select current_setting('plan_cache_mode') as mode`.execute(trx);
         return rows[0].mode;
       });
 
     await expect(planCacheMode([viewer.id])).resolves.toBe('force_custom_plan');
+    await expect(planCacheMode([viewer.id], true)).resolves.toBe('auto');
     await expect(planCacheMode([libraryOwnerId])).resolves.toBe('auto');
   });
 
