@@ -7,30 +7,10 @@ import { DuplicateResolveDto, DuplicateResolveGroupDto, DuplicateResponseDto } f
 import { AssetStatus, AssetVisibility, DatabaseLock, JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
 import { AssetDuplicateResult } from 'src/repositories/search.repository.js';
 import { Resource } from 'src/resource-paths.js';
-import { BaseService } from 'src/services/base.service.js';
+import { DuplicateBatchService, DuplicateMergeResult } from 'src/services/duplicate-batch.service.js';
 import type { JobOf } from 'src/types.js';
 import { suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
 import { batched, isDuplicateDetectionEnabled } from 'src/utils/misc.js';
-
-type ResolveRequest = {
-  assetUpdate: {
-    isFavorite?: boolean;
-    visibility?: AssetVisibility;
-  };
-
-  exifUpdate: {
-    rating?: number;
-    latitude?: number;
-    longitude?: number;
-    description?: string;
-  };
-
-  mergedAlbumIds: string[];
-
-  mergedTagIds: string[];
-
-  mergedTagValues: string[];
-};
 
 const uniqueNonEmptyLines = (values: Array<string | null | undefined>): string[] => {
   const unique = new Set<string>();
@@ -65,7 +45,7 @@ const getUniqueCoordinate = (assets: MapAsset[], key: 'latitude' | 'longitude'):
 };
 
 @Injectable()
-export class DuplicateService extends BaseService {
+export class DuplicateService extends DuplicateBatchService {
   async getDuplicates(auth: AuthDto): Promise<DuplicateResponseDto[]> {
     // Clean up singleton groups (assets that are the only member of their duplicate group)
     await this.duplicateRepository.cleanupSingletonGroups(auth.user.id);
@@ -98,9 +78,16 @@ export class DuplicateService extends BaseService {
 
     await this.requireAccess({ auth, permission: Permission.DuplicateDelete, ids: duplicateIds });
 
+    const batchResults = await this.resolveBatches(auth, dto.groups);
     const results: BulkIdResponseDto[] = [];
 
     for (const group of dto.groups) {
+      const batchResult = batchResults.get(group.duplicateId);
+      if (batchResult) {
+        results.push(batchResult);
+        continue;
+      }
+
       try {
         results.push(await this.resolveGroup(auth, group));
       } catch (error: Error | any) {
@@ -250,8 +237,11 @@ export class DuplicateService extends BaseService {
     return { id: duplicateId, success: true };
   }
 
-  private getSyncMergeResult(assets: MapAsset[], assetAlbumMap: Map<string, string[]> = new Map()): ResolveRequest {
-    const response: ResolveRequest = {
+  protected getSyncMergeResult(
+    assets: MapAsset[],
+    assetAlbumMap: Map<string, string[]> = new Map(),
+  ): DuplicateMergeResult {
+    const response: DuplicateMergeResult = {
       mergedAlbumIds: [],
       mergedTagIds: [],
       mergedTagValues: [],
