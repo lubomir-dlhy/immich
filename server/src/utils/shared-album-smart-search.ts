@@ -65,19 +65,29 @@ export const prepareSmartSearch = async (trx: Transaction<DB>, scope?: SharedAlb
     select least(${sql.lit(MAX_CANDIDATES)}, floor(sqrt(150 * greatest(reltuples, 0))))::int
     from pg_class where oid = 'smart_search'::regclass
   )`;
+  // a cached generic plan can be many times slower than one made for this user's photos
   const { rows } = await sql<{ sharedByOthers: string[] | null }>`
     with
       own as materialized (${ownPhotos(scope)} limit ${limit} + 1),
-      shared as materialized (${albumPhotos(scope)} limit ${limit} + 1)
+      shared as materialized (${albumPhotos(scope)} limit ${limit} + 1),
+      candidates as materialized (
+        select array(select id from shared except select id from own) as "sharedByOthers"
+        where greatest((select count(*) from own), (select count(*) from shared)) <= ${limit}
+      ),
+      few as materialized (
+        select * from candidates where cardinality("sharedByOthers") <= ${sql.lit(MAX_SHARED_BY_OTHERS)}
+      )
     select
       set_config('vchordrq.probes', ${String(clipProbes)}, true),
-      case
-        when greatest((select count(*) from own), (select count(*) from shared)) <= ${limit}
-        then to_json(array(select id from shared except select id from own limit ${sql.lit(MAX_SHARED_BY_OTHERS + 1)}))
-      end as "sharedByOthers"
+      set_config(
+        'plan_cache_mode',
+        case when exists (select from few) then 'force_custom_plan' else current_setting('plan_cache_mode') end,
+        true
+      ),
+      (select to_json("sharedByOthers") from few) as "sharedByOthers"
   `.execute(trx);
   const { sharedByOthers } = rows[0];
-  if (!sharedByOthers || sharedByOthers.length > MAX_SHARED_BY_OTHERS) {
+  if (!sharedByOthers) {
     return;
   }
 

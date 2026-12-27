@@ -355,6 +355,20 @@ describe('shared album smart search (fork)', () => {
     expect(condition).toBeUndefined();
   });
 
+  it('should plan every exact ranking for its own photos and leave other searches alone', async () => {
+    const { ctx } = setup();
+    const { user: viewer } = await ctx.newUser();
+    const planCacheMode = (userIds: string[]) =>
+      database.transaction().execute(async (trx) => {
+        await prepareSmartSearch(trx, { userIds, userId: viewer.id });
+        const { rows } = await sql<{ mode: string }>`select current_setting('plan_cache_mode') as mode`.execute(trx);
+        return rows[0].mode;
+      });
+
+    await expect(planCacheMode([viewer.id])).resolves.toBe('force_custom_plan');
+    await expect(planCacheMode([libraryOwnerId])).resolves.toBe('auto');
+  });
+
   it('should keep using the vector index when the user sees many photos', async () => {
     const { ctx } = setup();
     const { user: viewer } = await ctx.newUser();
