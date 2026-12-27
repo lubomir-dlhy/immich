@@ -28,7 +28,7 @@ import { ImmichTags } from 'src/repositories/metadata.repository.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { BaseService } from 'src/services/base.service.js';
-import type { JobOf } from 'src/types.js';
+import type { JobOf, JobSource } from 'src/types.js';
 import { getAssetFiles } from 'src/utils/asset.util.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import { mergeTimeZone } from 'src/utils/date.js';
@@ -237,9 +237,10 @@ export class MetadataService extends BaseService {
     }
 
     const isRaw = asset.type === AssetType.Image && mimeTypes.isRaw(asset.originalPath);
-    const [exifResult, stats, dimensions] = await Promise.all([
-      this.getExifTags(asset),
-      this.storageRepository.stat(asset.originalPath),
+    // Read before the contents, so a file replaced meanwhile no longer matches the stored size and date
+    const stats = await this.storageRepository.stat(asset.originalPath);
+    const [exifResult, dimensions] = await Promise.all([
+      this.getExifTags(asset, stats, data.source),
       // The EXIF dimensions of RAW files are unreliable as they can hold the size of a preview or padding
       isRaw ? this.mediaRepository.getImageMetadata(asset.originalPath).catch(() => null) : null,
     ]);
@@ -558,14 +559,18 @@ export class MetadataService extends BaseService {
     return candidates;
   }
 
-  private async getExifTags(asset: { originalPath: string; files: AssetFile[]; type: AssetType }) {
+  private async getExifTags(
+    asset: { id: string; originalPath: string; files: AssetFile[]; type: AssetType },
+    stats: Stats,
+    source?: JobSource,
+  ) {
     const { sidecarFile } = getAssetFiles(asset.files);
     const shouldProbe = asset.type === AssetType.Video || asset.originalPath.toLowerCase().endsWith('.gif');
 
     const [mediaTags, sidecarTags, videoResult] = await Promise.all([
       this.metadataRepository.readTags(asset.originalPath),
       sidecarFile ? this.metadataRepository.readTags(sidecarFile.path) : null,
-      shouldProbe ? this.getVideoTags(asset.originalPath) : null,
+      shouldProbe ? this.getVideoTags(asset, stats, source) : null,
     ]);
 
     // prefer dates from sidecar tags
@@ -1107,11 +1112,24 @@ export class MetadataService extends BaseService {
     return Number.isFinite(seconds) ? Math.round(Duration.fromObject({ seconds }).toMillis()) : null;
   }
 
-  private async getVideoTags(originalPath: string) {
+  private async getVideoTags(
+    { id, originalPath }: { id: string; originalPath: string },
+    stats: Stats,
+    source?: JobSource,
+  ) {
     const { videoStreams, audioStreams, format } = await this.mediaRepository.probe(originalPath);
     const video = videoStreams[0];
     const audio = audioStreams[0];
-    const packets = video?.timeBase ? await this.mediaRepository.probePackets(originalPath, video.index) : null;
+    const hasStoredPackets =
+      source === 'sidecar-write' &&
+      !!video?.timeBase &&
+      (await this.assetJobRepository.hasKeyframesForFile(id, {
+        fileSizeInByte: stats.size,
+        modifyDate: stats.mtime,
+        streamIndex: video.index,
+      }));
+    const packets =
+      video?.timeBase && !hasStoredPackets ? await this.mediaRepository.probePackets(originalPath, video.index) : null;
 
     const tags: Pick<ImmichTags, 'Duration' | 'Orientation' | 'ImageWidth' | 'ImageHeight'> = {};
 

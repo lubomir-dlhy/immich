@@ -799,6 +799,65 @@ describe(MetadataService.name, () => {
       );
     });
 
+    describe('stored packets', () => {
+      const mtime = new Date('2024-03-01T10:20:30.456Z');
+
+      const setupVideo = (hasKeyframes: boolean) => {
+        const asset = AssetFactory.create({ type: AssetType.Video });
+        mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+        mocks.assetJob.hasKeyframesForFile.mockResolvedValue(hasKeyframes);
+        mocks.storage.stat.mockResolvedValue({ size: 5000, mtime, mtimeMs: mtime.valueOf() } as Stats);
+        mocks.media.probe.mockResolvedValue(videoInfoStub.videoStreamHDR10);
+        mockReadTags({});
+        return asset;
+      };
+
+      it('should not read the packets again after a sidecar write', async () => {
+        const asset = setupVideo(true);
+
+        await sut.handleMetadataExtraction({ id: asset.id, source: 'sidecar-write' });
+
+        expect(mocks.assetJob.hasKeyframesForFile).toHaveBeenCalledWith(asset.id, {
+          fileSizeInByte: 5000,
+          modifyDate: mtime,
+          streamIndex: videoInfoStub.videoStreamHDR10.videoStreams[0].index,
+        });
+        expect(mocks.media.probePackets).not.toHaveBeenCalled();
+        expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
+          expect.objectContaining({ video: expect.objectContaining({ codecName: 'hevc' }), keyframes: undefined }),
+        );
+      });
+
+      it('should read the packets after a sidecar write when the stored ones do not match the file', async () => {
+        const asset = setupVideo(false);
+
+        await sut.handleMetadataExtraction({ id: asset.id, source: 'sidecar-write' });
+
+        expect(mocks.media.probePackets).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([undefined, 'upload', 'copy'] as const)(
+        'should always read the packets for source %s',
+        async (source) => {
+          const asset = setupVideo(true);
+
+          await sut.handleMetadataExtraction({ id: asset.id, source });
+
+          expect(mocks.assetJob.hasKeyframesForFile).not.toHaveBeenCalled();
+          expect(mocks.media.probePackets).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('should check the file before reading it', async () => {
+        const asset = setupVideo(true);
+
+        await sut.handleMetadataExtraction({ id: asset.id, source: 'sidecar-write' });
+
+        expect(mocks.storage.stat).toHaveBeenCalledTimes(1);
+        expect(mocks.storage.stat).toHaveBeenCalledBefore(mocks.media.probe);
+      });
+    });
+
     it('should prefer ffprobe frameRate over exiftool VideoFrameRate', async () => {
       const asset = AssetFactory.create({ type: AssetType.Video });
       mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));

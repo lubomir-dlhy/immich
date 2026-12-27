@@ -442,6 +442,19 @@ from
 where
   "asset"."id" = $3
 
+-- AssetJobRepository.hasKeyframesForFile
+select
+  "asset_keyframe"."assetId"
+from
+  "asset_keyframe"
+  inner join "asset_exif" on "asset_exif"."assetId" = "asset_keyframe"."assetId"
+  inner join "asset_video" on "asset_video"."assetId" = "asset_keyframe"."assetId"
+where
+  "asset_keyframe"."assetId" = $1
+  and "asset_exif"."fileSizeInByte" = $2
+  and "asset_exif"."modifyDate" = $3
+  and "asset_video"."index" = $4
+
 -- AssetJobRepository.getLockedPropertiesForMetadataExtraction
 select
   "asset_exif"."lockedProperties"

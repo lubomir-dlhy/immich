@@ -1,6 +1,7 @@
 import { Kysely } from 'kysely';
-import { AssetFileType } from 'src/enum.js';
+import { AssetFileType, AssetType } from 'src/enum.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -30,6 +31,66 @@ beforeAll(async () => {
 });
 
 describe(AssetJobRepository.name, () => {
+  describe('hasKeyframesForFile', () => {
+    const file = { fileSizeInByte: 5_000_000_000, modifyDate: new Date('2024-03-31T01:30:00.457Z'), streamIndex: 1 };
+
+    const setupVideo = async ({ withKeyframes = true } = {}) => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+      await ctx.get(AssetRepository).upsertExif({
+        exif: { assetId: asset.id, fileSizeInByte: file.fileSizeInByte, modifyDate: file.modifyDate },
+        video: {
+          assetId: asset.id,
+          bitrate: 1,
+          frameCount: 1,
+          timeBase: 600,
+          timeBaseNum: 1,
+          index: file.streamIndex,
+          colorPrimaries: 1,
+          colorTransfer: 1,
+          colorMatrix: 1,
+          codecName: 'h264',
+          formatName: 'mov',
+          formatLongName: 'QuickTime / MOV',
+          pixelFormat: 'yuv420p',
+        },
+        keyframes: withKeyframes
+          ? {
+              assetId: asset.id,
+              pts: [0],
+              accDuration: [10],
+              ownDuration: [10],
+              totalDuration: 10,
+              packetCount: 1,
+              outputFrames: 1,
+            }
+          : undefined,
+        lockedPropertiesBehavior: 'skip',
+      });
+      return { sut, asset };
+    };
+
+    it('should match an unchanged file', async () => {
+      const { sut, asset } = await setupVideo();
+      await expect(sut.hasKeyframesForFile(asset.id, file)).resolves.toBe(true);
+    });
+
+    it.each([
+      { name: 'size', change: { fileSizeInByte: file.fileSizeInByte + 1 } },
+      { name: 'modification time', change: { modifyDate: new Date(file.modifyDate.valueOf() + 1) } },
+      { name: 'stream index', change: { streamIndex: 0 } },
+    ])('should not match a different $name', async ({ change }) => {
+      const { sut, asset } = await setupVideo();
+      await expect(sut.hasKeyframesForFile(asset.id, { ...file, ...change })).resolves.toBe(false);
+    });
+
+    it('should not match without a keyframe row', async () => {
+      const { sut, asset } = await setupVideo({ withKeyframes: false });
+      await expect(sut.hasKeyframesForFile(asset.id, file)).resolves.toBe(false);
+    });
+  });
+
   describe('streamForThumbnailJob', () => {
     it('should work', async () => {
       const { sut } = setup();
