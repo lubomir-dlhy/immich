@@ -96,6 +96,15 @@ describe('StorageTemplateService (photos already in place)', () => {
     expect(mocks.asset.update).not.toHaveBeenCalled();
   });
 
+  it('should still rename a photo when only the case of its name differs', async () => {
+    const asset = newAsset({ originalPath: `${folder}/PHOTO.jpg` }).build();
+
+    await migrate(getForStorageTemplate(asset));
+
+    expect(mocks.storage.rename).toHaveBeenCalledExactlyOnceWith(`${folder}/PHOTO.jpg`, `${folder}/photo.jpg`);
+    expect(mocks.asset.update).toHaveBeenCalledExactlyOnceWith({ id: asset.id, originalPath: `${folder}/photo.jpg` });
+  });
+
   it('should still report a photo without a file size', async () => {
     const asset = getForStorageTemplate(newAsset({ originalPath: `${folder}/photo.jpg` }).build());
 
