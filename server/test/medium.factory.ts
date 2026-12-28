@@ -59,6 +59,7 @@ import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { PersonUserRepository } from 'src/repositories/person-user.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { PetRepository } from 'src/repositories/pet.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { ResourceRepository } from 'src/repositories/resource.repository.js';
 import { ScreenshotAnalysisRepository } from 'src/repositories/screenshot-analysis.repository.js';
@@ -714,6 +715,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case PasskeyRepository:
     case PersonRepository:
     case PersonUserRepository:
+    case PetRepository:
     case ScreenshotRepository:
     case SearchRepository:
     case SessionRepository:
