@@ -374,10 +374,9 @@ export class AlbumRepository {
     const result = await this.db
       .updateTable('album')
       .set((eb) => ({
-        albumThumbnailAssetId: this.updateThumbnailBuilder(eb)
-          .select('album_asset.assetId')
-          .orderBy('asset.fileCreatedAt', 'desc')
-          .limit(sql.lit(1)),
+        albumThumbnailAssetId: this.updateThumbnailBuilder(eb).select(
+          sql<string>`(array_agg("album_asset"."assetId" order by "asset"."fileCreatedAt" desc))[1]`.as('assetId'),
+        ),
       }))
       .where((eb) =>
         eb.or([
