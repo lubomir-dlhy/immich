@@ -17,6 +17,8 @@
 
   const { queue, class: className }: Props = $props();
 
+  const MS_PER_PIXEL = 100;
+
   type Data = number | null;
   type NormalizedData = [
     Data[], // timestamps
@@ -38,7 +40,6 @@
         items[2].push(statistics.active);
         items[3].push(statistics.waiting);
       } else {
-        items[0].push(timestamp);
         items[1].push(null);
         items[2].push(null);
         items[3].push(null);
@@ -144,22 +145,24 @@
 
   onMount(() => {
     plot = new uPlot(options, data as AlignedData, chartElement);
+    update();
+    const interval = setInterval(update, MS_PER_PIXEL / devicePixelRatio);
+    return () => {
+      clearInterval(interval);
+      plot.destroy();
+    };
   });
 
   const update = () => {
-    if (plot && chartElement && data[0].length > 0) {
+    if (!document.hidden && chartElement && data[0].length > 0) {
       const now = Date.now();
-      const scale = { min: now - chartElement!.clientWidth * 100, max: now };
+      const scale = { min: now - chartElement.clientWidth * MS_PER_PIXEL, max: now };
 
       plot.setData(data as AlignedData, false);
       plot.setScale('x', scale);
       plot.setSize({ width: chartElement.clientWidth, height: chartElement.clientHeight });
     }
-
-    requestAnimationFrame(update);
   };
-
-  requestAnimationFrame(update);
 </script>
 
 <div class={cleanClass('w-full', className)} bind:this={chartElement}>

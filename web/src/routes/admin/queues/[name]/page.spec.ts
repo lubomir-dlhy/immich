@@ -3,6 +3,7 @@ import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { QueueName } from '@immich/sdk';
 import { expect } from 'vitest';
+import { cleanup } from 'vitest-browser-svelte';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -103,4 +104,22 @@ test('refreshes the queue every three seconds', async ({ data, render, settle, a
   vi.advanceTimersByTime(1);
   await settle();
   await expect.element(app.admin.queue.pausedBadge, beforeNextRefresh).toBeVisible();
+});
+
+test('leaving the page stops the graph', async ({ data, render, settle }) => {
+  const startTimer = vi.spyOn(globalThis, 'setInterval');
+  const stopTimer = vi.spyOn(globalThis, 'clearInterval');
+  const removeListener = vi.spyOn(globalThis, 'removeEventListener');
+  data.addQueues(factory.queue({ name: QueueName.FaceDetection }));
+  await render(Page, load);
+  await settle();
+  const graphTimer = startTimer.mock.calls.findIndex(([, delay]) => delay === 100 / devicePixelRatio);
+
+  cleanup();
+
+  const requestFrame = vi.spyOn(globalThis, 'requestAnimationFrame');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(requestFrame).not.toHaveBeenCalled();
+  expect(stopTimer).toHaveBeenCalledWith(startTimer.mock.results[graphTimer].value);
+  expect(removeListener.mock.calls.map(([type]) => type)).toContain('dppxchange');
 });
