@@ -1,8 +1,8 @@
-import { Insertable, Kysely } from 'kysely';
+import { Insertable, Kysely, sql } from 'kysely';
 import { chunk } from 'lodash-es';
 import { JOBS_LIBRARY_PAGINATION_SIZE } from 'src/constants.js';
 import { AssetFileType, AssetOrder, AssetOrderBy, AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
-import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { AssetRepository, BoundingBox } from 'src/repositories/asset.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -16,9 +16,9 @@ let defaultDatabase: Kysely<DB>;
 
 const POSTGRES_INT_MAX = 2_147_483_647;
 
-const setup = () => {
+const setup = (database = defaultDatabase) => {
   const { ctx } = newMediumService(BaseService, {
-    database: defaultDatabase,
+    database,
     real: [],
     mock: [LoggingRepository],
   });
@@ -370,6 +370,128 @@ describe(AssetRepository.name, () => {
           id: [time1DSC0001Asset.id, time1DSC0002Asset.id, time2DSC0003Asset.id, time2DSC0004Asset.id],
         }),
       );
+    });
+  });
+
+  describe('getTimeBuckets and getTimeBucket with a map area', () => {
+    const world = { west: -180, south: -90, east: 180, north: 90 };
+    const places = {
+      prague: [50.0755, 14.4378],
+      newYork: [40.7128, -74.006],
+      tokyo: [35.6762, 139.6503],
+      bali: [-8.3405, 115.092],
+      sydney: [-33.8688, 151.2093],
+      auckland: [-36.8509, 174.7645],
+      honolulu: [21.3099, -157.8581],
+      dateLine: [10, 180],
+      southPole: [-90, 0],
+    };
+    type Place = keyof typeof places;
+
+    const newPlaces = async (ctx: ReturnType<typeof setup>['ctx'], ownerId: string) => {
+      const names = new Map<string, Place>();
+      for (const [name, [latitude, longitude]] of Object.entries(places)) {
+        const { asset } = await ctx.newAsset({ ownerId, localDateTime: new Date('1970-02-12') });
+        await ctx.newExif({ assetId: asset.id, latitude, longitude });
+        names.set(asset.id, name as Place);
+      }
+      return names;
+    };
+
+    it.each<{ area: string; bbox: BoundingBox; expected: Place[] }>([
+      { area: 'the whole world', bbox: world, expected: Object.keys(places) as Place[] },
+      {
+        area: 'almost the whole world',
+        bbox: { west: -170, south: -80, east: 179, north: 80 },
+        expected: ['prague', 'newYork', 'tokyo', 'bali', 'sydney', 'auckland', 'honolulu'],
+      },
+      {
+        area: 'a wide area across the date line',
+        bbox: { west: 139.6503, south: -40, east: -157.8581, north: 40 },
+        expected: ['tokyo', 'sydney', 'auckland', 'honolulu', 'dateLine'],
+      },
+      {
+        area: 'a tall and narrow area',
+        bbox: { west: 14, south: -90, east: 15, north: 90 },
+        expected: ['prague'],
+      },
+      {
+        area: 'a small area across the date line',
+        bbox: { west: 179.5, south: 9.5, east: -179.5, north: 10 },
+        expected: ['dateLine'],
+      },
+      { area: 'a city', bbox: { west: 139, south: 35, east: 140, north: 36 }, expected: ['tokyo'] },
+      {
+        area: 'a single point',
+        bbox: { west: 115.092, south: -8.3405, east: 115.092, north: -8.3405 },
+        expected: ['bali'],
+      },
+    ])('should return exactly the photos inside $area', async ({ bbox, expected }) => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: user.id } });
+      const names = await newPlaces(ctx, user.id);
+      await newPlaces(ctx, other.id);
+      const { asset: withoutLocation } = await ctx.newAsset({
+        ownerId: user.id,
+        localDateTime: new Date('1970-02-12'),
+      });
+      await ctx.newExif({ assetId: withoutLocation.id, make: 'Canon' });
+
+      const options = { userIds: [user.id], visibility: AssetVisibility.Timeline, withStacked: true, bbox };
+      const buckets = await sut.getTimeBuckets(options, auth);
+      const { assets } = await sut.getTimeBucket('1970-02-01', options, auth);
+
+      const ids: string[] = JSON.parse(assets).id;
+      expect(ids).toHaveLength(expected.length);
+      expect(new Set(ids.map((id) => names.get(id)))).toEqual(new Set(expected));
+      expect(buckets).toEqual([{ timeBucket: '1970-02-01', count: expected.length }]);
+    });
+
+    it('should read only the own photos for a large area and only the nearby photos for a small one', async () => {
+      await defaultDatabase.transaction().execute(async (trx) => {
+        const { ctx, sut } = setup(trx);
+        const { user } = await ctx.newUser();
+        const { user: other } = await ctx.newUser();
+        await newPlaces(ctx, user.id);
+        await sql`
+          insert into asset ("ownerId", type, "originalPath", "fileCreatedAt", "fileModifiedAt", checksum, "checksumAlgorithm", "originalFileName", "localDateTime")
+          select ${other.id}, 'IMAGE', n::text, now(), now(), decode(md5(n::text), 'hex'), 'sha1', n::text, now()
+          from generate_series(1, 5000) n
+        `.execute(trx);
+        await sql`
+          insert into asset_exif ("assetId", latitude, longitude)
+          select id, 48, 17 from asset where "ownerId" = ${other.id}
+        `.execute(trx);
+        await sql`analyze asset, asset_exif`.execute(trx);
+        await sql`set local max_parallel_workers_per_gather = 0`.execute(trx);
+
+        const getRowsRead = async () => {
+          const { rows } = await sql<{ count: number }>`
+            select sum(seq_tup_read + idx_tup_fetch)::int as count
+            from pg_stat_xact_user_tables where relid in ('asset'::regclass, 'asset_exif'::regclass)
+          `.execute(trx);
+          return rows[0].count;
+        };
+        const getPhotos = async (userId: string, bbox: BoundingBox) => {
+          const before = await getRowsRead();
+          const buckets = await sut.getTimeBuckets(
+            { userIds: [userId], visibility: AssetVisibility.Timeline, bbox },
+            factory.auth({ user: { id: userId } }),
+          );
+          const rowsRead = (await getRowsRead()) - before;
+          return { rowsRead, photos: buckets.reduce((sum, { count }) => sum + count, 0) };
+        };
+
+        const large = await getPhotos(user.id, world);
+        expect(large.photos).toBe(Object.keys(places).length);
+        expect(large.rowsRead).toBeLessThan(100);
+
+        const small = await getPhotos(other.id, { west: 14, south: 50, east: 15, north: 51 });
+        expect(small.photos).toBe(0);
+        expect(small.rowsRead).toBeLessThan(100);
+      });
     });
   });
 
