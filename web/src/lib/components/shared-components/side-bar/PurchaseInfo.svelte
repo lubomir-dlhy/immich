@@ -159,4 +159,22 @@
   dialog {
     margin: 0;
   }
+
+  .license-status :global(.supporter-effect) {
+    overflow: clip;
+    animation: none;
+  }
+
+  .license-status :global(.supporter-effect::after) {
+    right: auto;
+    width: 400%;
+    background-size: 100% 100%;
+    animation: supporter-slide 10s ease infinite;
+  }
+
+  @keyframes supporter-slide {
+    50% {
+      transform: translateX(-75%);
+    }
+  }
 </style>
