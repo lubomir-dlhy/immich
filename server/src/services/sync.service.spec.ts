@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Writable } from 'node:stream';
 import { SyncEntityType } from 'src/enum.js';
 import { SyncService, send } from 'src/services/sync.service.js';
-import { ClientDisconnectedError } from 'src/utils/response.js';
+import { ClientDisconnectedError, DRAIN_TIMEOUT } from 'src/utils/response.js';
 import { serialize } from 'src/utils/sync.js';
 import { factory } from 'test/small.factory.js';
 import { newTestService } from 'test/utils.js';
@@ -110,6 +110,43 @@ describe('send', () => {
     stream.emit('error', error);
 
     await expect(sendPromise).rejects.toBe(error);
+  });
+
+  describe('when the client stops reading', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should close the stream after the drain timeout', async () => {
+      const { stream } = createTestStream(1);
+      const result = send(stream, item).catch((error: Error) => error);
+
+      await vi.advanceTimersByTimeAsync(DRAIN_TIMEOUT - 1);
+      expect(stream.destroyed).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stream.destroyed).toBe(true);
+      await expect(result).resolves.toBeInstanceOf(ClientDisconnectedError);
+    });
+
+    it('should not limit the total time of a slow client that still reads', async () => {
+      const { stream, chunks, flushNext } = createTestStream(1);
+
+      for (let i = 0; i < 20; i++) {
+        const sendPromise = send(stream, item);
+        await vi.advanceTimersByTimeAsync(DRAIN_TIMEOUT - 1);
+        flushNext();
+        await sendPromise;
+      }
+
+      expect(stream.destroyed).toBe(false);
+      expect(chunks).toHaveLength(20);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
 

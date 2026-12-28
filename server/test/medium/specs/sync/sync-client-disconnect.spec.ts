@@ -40,7 +40,30 @@ class LineAutoClosingStream extends Writable {
   }
 }
 
+// accepts the first line and never asks for more
+class StalledStream extends Writable {
+  constructor() {
+    super({ highWaterMark: 1 });
+  }
+
+  // eslint-disable-next-line unicorn/prefer-private-class-fields
+  _write() {}
+}
+
+const mockClock = () => {
+  const now = performance.now.bind(performance);
+  const clock = { offset: 0 };
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + clock.offset);
+  return clock;
+};
+
+const isStalled = (stream: Writable) => vi.waitFor(() => expect(stream.writableNeedDrain).toBe(true));
+
 describe('client disconnect', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('should stop streaming when the client disconnects mid-stream', async () => {
     const { auth, ctx } = await setup();
 
@@ -86,5 +109,52 @@ describe('client disconnect', () => {
         ack: `${SyncEntityType.PartnerAssetBackfillV2}|${partner.createId}|complete`,
       },
     ]);
+  });
+
+  it('should release the connections of stalled streams when the same session syncs again', async () => {
+    const { auth, ctx } = await setup();
+    const clock = mockClock();
+    const streams: StalledStream[] = [];
+    const results: Promise<void>[] = [];
+
+    // more than the pool size
+    for (let i = 0; i < 12; i++) {
+      clock.offset += 10_000;
+      const stream = new StalledStream();
+      streams.push(stream);
+      results.push(ctx.sut.stream(auth, stream, { types: [SyncRequestType.AssetsV2] }));
+      await isStalled(stream);
+    }
+
+    expect(streams.filter(({ destroyed }) => !destroyed)).toEqual([streams.at(-1)]);
+
+    streams.at(-1)!.destroy();
+    await expect(Promise.all(results)).resolves.toHaveLength(12);
+  });
+
+  it('should keep recent streams and streams of other sessions', async () => {
+    const { auth, ctx } = await setup();
+    const { auth: otherAuth } = await ctx.newSyncAuthUser();
+    await ctx.newAsset({ ownerId: otherAuth.user.id });
+    const clock = mockClock();
+
+    const other = new StalledStream();
+    const otherResult = ctx.sut.stream(otherAuth, other, { types: [SyncRequestType.AssetsV2] });
+    await isStalled(other);
+
+    clock.offset += 60_000;
+    const recent = new StalledStream();
+    const recentResult = ctx.sut.stream(auth, recent, { types: [SyncRequestType.AssetsV2] });
+    await isStalled(recent);
+
+    clock.offset += 5000;
+    await ctx.syncStream(auth, [SyncRequestType.UsersV1]);
+
+    expect(other.destroyed).toBe(false);
+    expect(recent.destroyed).toBe(false);
+
+    other.destroy();
+    recent.destroy();
+    await Promise.all([otherResult, recentResult]);
   });
 });
