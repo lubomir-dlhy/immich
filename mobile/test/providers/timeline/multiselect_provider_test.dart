@@ -95,4 +95,48 @@ void main() {
       expect(container.read(multiSelectProvider), same(before));
     });
   });
+
+  group('MultiSelectNotifier replaceAssets', () {
+    late MultiSelectNotifier notifier;
+
+    setUp(() => notifier = container.read(multiSelectProvider.notifier));
+
+    List<BaseAsset> selected() => container.read(multiSelectProvider).selectedAssets.toList();
+
+    test('swaps the previous assets for the next ones in a single update', () {
+      final kept = RemoteAssetFactory.create();
+      final range = List.generate(20, (_) => RemoteAssetFactory.create());
+      notifier.selectAsset(kept);
+      notifier.replaceAssets(const [], range.sublist(0, 10));
+
+      var updates = 0;
+      container.listen(multiSelectProvider, (_, _) => updates++);
+      notifier.replaceAssets(range.sublist(0, 10), range.sublist(5));
+
+      expect(selected(), [kept, ...range.sublist(5)]);
+      expect(updates, 1);
+    });
+
+    test('removes an equal asset that only differs in localId', () {
+      final remote = RemoteAssetFactory.create();
+      final merged = remote.copyWith(localId: 'local-id');
+      notifier.selectAsset(remote);
+      notifier.selectAsset(merged);
+      expect(selected(), hasLength(2));
+
+      notifier.replaceAssets([merged], const []);
+
+      expect(selected(), isEmpty);
+    });
+
+    test('keeps an asset that changed since it was dragged over', () {
+      final local = LocalAssetFactory.create();
+      final uploaded = local.copyWith(remoteId: 'remote-id');
+      notifier.selectAsset(uploaded);
+
+      notifier.replaceAssets([local], const []);
+
+      expect(selected(), [uploaded]);
+    });
+  });
 }
