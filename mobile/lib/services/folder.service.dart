@@ -19,6 +19,7 @@ class FolderService {
 
     // Create folder structure
     final Map<String, List<RecursiveFolder>> folderMap = {};
+    final Set<String> seenPaths = {};
 
     for (String fullPath in paths) {
       if (fullPath == '/') {
@@ -42,13 +43,9 @@ class FolderService {
           folderMap[parentPath] = [];
         }
 
-        if (!folderMap[parentPath]!.any((f) => f.name == segments[i])) {
+        if (seenPaths.add(currentPath)) {
           folderMap[parentPath]!.add(
             RecursiveFolder(path: parentPath == '_root_' ? '' : parentPath, name: segments[i], subfolders: []),
-          );
-          // Sort folders based on order parameter
-          folderMap[parentPath]!.sort(
-            (a, b) => order == SortOrder.desc ? b.name.compareTo(a.name) : a.name.compareTo(b.name),
           );
         }
       }
