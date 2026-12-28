@@ -6,8 +6,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/models/map.model.dart';
 import 'package:immich_mobile/domain/models/time_range.model.dart';
+import 'package:immich_mobile/domain/services/map.service.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
-import 'package:immich_mobile/providers/infrastructure/map.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/map/map_state.provider.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -112,10 +112,7 @@ class MapStateNotifier extends Notifier<MapState> {
   }
 }
 
-// This provider watches the markers from the map service and serves the markers.
-// It should be used only after the map service provider is overridden
-final mapMarkerProvider = FutureProvider.family<Map<String, dynamic>, LatLngBounds?>((ref, bounds) async {
-  final mapService = ref.watch(mapServiceProvider);
+Future<Map<String, dynamic>> loadMapMarkers(MapService mapService, LatLngBounds bounds) async {
   final markers = await mapService.getMarkers(bounds);
   final features = List.filled(markers.length, const <String, dynamic>{});
   for (int i = 0; i < markers.length; i++) {
@@ -130,6 +127,6 @@ final mapMarkerProvider = FutureProvider.family<Map<String, dynamic>, LatLngBoun
     };
   }
   return {'type': 'FeatureCollection', 'features': features};
-}, dependencies: [mapServiceProvider]);
+}
 
 final mapStateProvider = NotifierProvider<MapStateNotifier, MapState>(MapStateNotifier.new);
