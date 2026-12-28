@@ -235,6 +235,8 @@ const searchOrderColumns = {
   [SearchOrderField.Rating]: { column: 'asset_exif.rating', exif: true },
 } as const;
 
+const MAX_EXACT_FACES = 250;
+
 @Injectable()
 export class SearchRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -368,7 +370,7 @@ export class SearchRepository {
   @GenerateSql({
     params: [
       {
-        userIds: [DummyValue.UUID],
+        clusterGroupId: DummyValue.UUID,
         embedding: DummyValue.VECTOR,
         numResults: 10,
         maxDistance: 0.6,
@@ -378,17 +380,28 @@ export class SearchRepository {
   searchFaces({ clusterGroupId, embedding, numResults, maxDistance, hasPerson, minBirthDate }: FaceEmbeddingSearch) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Face])}`.execute(trx);
+      const candidates = await trx
+        .selectFrom('asset_face')
+        .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+        .select('asset_face.id')
+        .where('asset.ownerId', 'in', (eb) =>
+          eb.selectFrom('user').select('user.id').where('user.clusterGroupId', '=', clusterGroupId),
+        )
+        .where('asset.deletedAt', 'is', null)
+        .$if(!!hasPerson, (qb) => qb.where('asset_face.personGroupId', 'is not', null))
+        .limit(sql.lit(MAX_EXACT_FACES))
+        .execute();
+      // the vector index would walk the faces of every user to find so few
+      const isExact = candidates.length < MAX_EXACT_FACES;
+      const distance = sql<number>`face_search.embedding <=> ${embedding}`;
       return await trx
         .with('cte', (qb) =>
           qb
             .selectFrom('asset_face')
             .innerJoin('asset', 'asset.id', 'asset_face.assetId')
             .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
-            .select([
-              'asset_face.id',
-              'asset_face.personGroupId',
-              sql<number>`face_search.embedding <=> ${embedding}`.as('distance'),
-            ])
+            .select(['asset_face.id', 'asset_face.personGroupId', distance.as('distance')])
+            .$if(isExact, (qb) => qb.where('asset_face.id', '=', anyUuid(candidates.map(({ id }) => id))))
             .where('asset.ownerId', 'in', (eb) =>
               eb.selectFrom('user').select('user.id').where('user.clusterGroupId', '=', clusterGroupId),
             )
@@ -407,7 +420,8 @@ export class SearchRepository {
                 ),
               ),
             )
-            .orderBy('distance')
+            // anything but the plain distance keeps the planner off the vector index
+            .orderBy(isExact ? sql`(${distance}) + 0` : sql.ref('distance'))
             .limit(numResults),
         )
         .selectFrom('cte')
