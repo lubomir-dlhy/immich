@@ -24,6 +24,11 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   bool _wasPaused = false;
   bool _firstLaunch = true;
   bool _fullSyncPending = false;
+  bool _fullSyncUnfinished = false;
+
+  int _localSyncId = 0;
+  Future<bool> _localSyncStart = Future.value(false);
+  Future<void> _localSync = Future.value();
 
   // Add operation coordination
   Completer<void>? _resumeOperation;
@@ -50,17 +55,19 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       _pauseOperation!.complete();
     }
 
-    _resumeOperation = Completer<void>();
+    final operation = _resumeOperation = Completer<void>();
 
     try {
       await _performResume();
     } catch (e, stackTrace) {
       _log.severe("Error during app resume", e, stackTrace);
     } finally {
-      if (!_resumeOperation!.isCompleted) {
-        _resumeOperation!.complete();
+      if (!operation.isCompleted) {
+        operation.complete();
       }
-      _resumeOperation = null;
+      if (identical(_resumeOperation, operation)) {
+        _resumeOperation = null;
+      }
     }
   }
 
@@ -78,6 +85,9 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       return;
     }
     _wasPaused = false;
+
+    // finding new photos on the device must not wait for the server
+    _localSyncStart = _startLocalSync()..ignore();
 
     final isAuthenticated = _ref.read(authProvider).isAuthenticated;
 
@@ -113,29 +123,56 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     }
   }
 
-  Future<void> _handleBetaTimelineResume() async {
+  Future<bool> _startLocalSync() async {
+    final id = ++_localSyncId;
+    if (!_shouldContinueOperation()) {
+      return false;
+    }
+
     unawaited(_ref.read(backgroundWorkerLockServiceProvider).lock());
 
     // Give isolates time to complete any ongoing database transactions
     await Future.delayed(const Duration(milliseconds: 500));
 
-    final backgroundManager = _ref.read(backgroundSyncProvider);
+    if (id != _localSyncId) {
+      return _localSyncStart;
+    }
+    if (!_shouldContinueOperation()) {
+      return false;
+    }
 
     // Drop any sync that froze mid-flight while the app was suspended so resume
     // starts fresh instead of awaiting the stale task (#28082). cancelResumeSyncs
     // clears the task refs synchronously, so the syncs below see a clean slate.
-    unawaited(backgroundManager.cancelResumeSyncs());
+    unawaited(_ref.read(backgroundSyncProvider).cancelResumeSyncs());
+    _localSync = _safeRun(() => _syncLocal(id), "syncLocal");
+    return true;
+  }
 
+  Future<void> _syncLocal(int id) async {
+    _fullSyncUnfinished |= _fullSyncPending;
+    _fullSyncPending = false;
+    await _ref.read(backgroundSyncProvider).syncLocal(full: CurrentPlatform.isAndroid || _fullSyncUnfinished);
+
+    // a newer resume cancels this scan, so it has to repeat the full sync
+    if (id == _localSyncId) {
+      _fullSyncUnfinished = false;
+    }
+  }
+
+  Future<void> _handleBetaTimelineResume() async {
+    if (!await _localSyncStart && !await (_localSyncStart = _startLocalSync())) {
+      _wasPaused = true;
+      return;
+    }
+
+    final backgroundManager = _ref.read(backgroundSyncProvider);
     final isAlbumLinkedSyncEnable = _ref.read(appConfigProvider).backup.syncAlbums;
 
     try {
       bool syncSuccess = false;
       await Future.wait([
-        _safeRun(() {
-          final full = CurrentPlatform.isAndroid || _fullSyncPending;
-          _fullSyncPending = false;
-          return backgroundManager.syncLocal(full: full);
-        }, "syncLocal"),
+        _localSync,
         _safeRun(() async {
           syncSuccess = await backgroundManager.syncRemote();
         }, "syncRemote"),
@@ -203,7 +240,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       _resumeOperation!.complete();
     }
 
-    _pauseOperation = Completer<void>();
+    final operation = _pauseOperation = Completer<void>();
 
     try {
       unawaited(_ref.read(backgroundWorkerLockServiceProvider).unlock());
@@ -211,10 +248,12 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     } catch (e, stackTrace) {
       _log.severe("Error during app pause", e, stackTrace);
     } finally {
-      if (!_pauseOperation!.isCompleted) {
-        _pauseOperation!.complete();
+      if (!operation.isCompleted) {
+        operation.complete();
       }
-      _pauseOperation = null;
+      if (identical(_pauseOperation, operation)) {
+        _pauseOperation = null;
+      }
     }
   }
 
