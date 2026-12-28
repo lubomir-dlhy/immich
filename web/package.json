@@ -32,6 +32,7 @@
     "prepare": "svelte-kit sync"
   },
   "dependencies": {
+    "@emoji-mart/data": "^1.2.1",
     "@formatjs/icu-messageformat-parser": "^3.0.0",
     "@futo-org/backups-orchestrator-ui": "1.47.0",
     "@immich/justified-layout-wasm": "^0.4.3",

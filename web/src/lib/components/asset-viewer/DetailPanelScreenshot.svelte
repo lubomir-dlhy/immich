@@ -28,7 +28,7 @@
 </script>
 
 {#if screenshot}
-  {const actions = getScreenshotActions($t, screenshot)}
+  {const actions = $derived(getScreenshotActions($t, screenshot))}
   <section class="mt-4 px-4" aria-labelledby="detail-panel-screenshot-heading" data-testid="detail-panel-screenshot">
     <div class="flex h-10 w-full items-center justify-between text-sm">
       <Text id="detail-panel-screenshot-heading" size="small" color="muted">{$t('screenshot')}</Text>

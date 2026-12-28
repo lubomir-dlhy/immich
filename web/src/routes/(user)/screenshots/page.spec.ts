@@ -182,11 +182,42 @@ test('shows the subtopics of the selected topic and filters by them', async ({ a
 
   await subtopics.getByRole('button', { name: /Speech & ASR/ }).click();
   await settle();
+  await expect.element(subtopics.getByRole('button', { name: /Speech & ASR/ })).toHaveAttribute('aria-pressed', 'true');
 
   expect(router.url.searchParams.get('topic')).toBe(asr.id);
   await expect.element(card('Whisper')).toBeVisible();
   await expect.element(card('Chatbot')).not.toBeInTheDocument();
   await expect.element(subtopics).toBeVisible();
+});
+
+test('creates a topic with an icon found by search', async ({ api, router, render, settle }) => {
+  setup(api, [factory.screenshot()]);
+  api.on({ createScreenshotTopic: ({ body }) => ({ status: 201, json: factory.screenshotTopic(body) }) });
+  await router.goto(Route.screenshots());
+  await render(Page, load);
+
+  await page.getByRole('button', { name: 'new_screenshot_topic' }).click();
+  await page.getByRole('textbox', { name: 'name' }).fill('Renovation');
+  const picker = page.getByTestId('topic-icon-picker');
+
+  const food = picker.getByRole('button', { name: 'icon_category_food' });
+  await food.click();
+  await expect.element(food).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .element(picker.getByRole('button', { name: 'suggested_icons' }))
+    .toHaveAttribute('aria-pressed', 'false');
+  await expect.element(picker.getByRole('button', { name: 'Red Apple' })).toBeVisible();
+
+  const search = picker.getByRole('searchbox');
+  await search.fill('zzzz');
+  await expect.element(picker.getByText('icons_no_match')).toBeVisible();
+
+  await search.fill('house');
+  await picker.getByRole('button', { name: 'House', exact: true }).click();
+  await page.getByRole('button', { name: 'create', exact: true }).click();
+  await settle();
+
+  expect(api.createScreenshotTopic).toHaveBeenCalledWith({ body: { name: 'Renovation', icon: '🏠' } });
 });
 
 test('shows inbox zero when everything has been sorted', async ({ api, router, render }) => {

@@ -41,7 +41,7 @@
   </button>
 
   {#each subtopics as subtopic (subtopic.id)}
-    {const selected = selectedId === subtopic.id}
+    {const selected = $derived(selectedId === subtopic.id)}
     <div {@attach selected && revealInStrip} class={[chipClass(selected), 'pe-1']}>
       <button
         type="button"
