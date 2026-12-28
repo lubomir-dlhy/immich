@@ -56,6 +56,7 @@ import {
   withTagId,
   withTags,
 } from 'src/utils/database.js';
+import { getSmallLibraryCities } from 'src/utils/explore-cities.js';
 
 export type AssetStats = Record<AssetType, number>;
 
@@ -1030,6 +1031,11 @@ export class AssetRepository {
 
   @GenerateSql({ params: [DummyValue.UUID, { minAssetsPerField: 5, maxFields: 12 }] })
   async getAssetIdByCity(ownerId: string, { minAssetsPerField, maxFields }: AssetExploreFieldOptions) {
+    const smallLibraryCities = await getSmallLibraryCities(this.db, ownerId, { minAssetsPerField, maxFields });
+    if (smallLibraryCities) {
+      return { fieldName: 'exifInfo.city', items: smallLibraryCities };
+    }
+
     const items = await this.db
       .with('cities', (qb) =>
         qb
