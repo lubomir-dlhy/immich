@@ -8,7 +8,7 @@
   import { t } from 'svelte-i18n';
   import { quartInOut } from 'svelte/easing';
   import { fade, scale } from 'svelte/transition';
-  import UploadAssetPreview from './UploadAssetPreview.svelte';
+  import UploadAssetList from './UploadAssetList.svelte';
 
   let showDetail = $state(false);
   let showOptions = $state(false);
@@ -130,11 +130,7 @@
             />
           </div>
         {/if}
-        <div class="flex max-h-[400px] immich-scrollbar flex-col gap-2 overflow-y-auto rounded-lg">
-          {#each $uploadAssetsStore as uploadAsset (uploadAsset.id)}
-            <UploadAssetPreview {uploadAsset} />
-          {/each}
-        </div>
+        <UploadAssetList />
       </div>
     {:else}
       <div class="rounded-full">
