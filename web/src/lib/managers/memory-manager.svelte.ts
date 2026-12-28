@@ -172,10 +172,17 @@ class MemoryManager {
   }
 
   async hideAssets(current: MemoryState | undefined, ids: string[]) {
-    if (current && ids.includes(current.asset.id)) {
-      await this.#leave(current);
-    }
+    const currentId = current?.asset.id;
+    this.#removeAssets(ids.filter((id) => id !== currentId));
 
+    if (current && ids.includes(current.asset.id)) {
+      const memories = queryClient.getQueryData(searchMemoriesQuery(this.#filters).queryKey) ?? [];
+      await this.#leave(this.getCurrent(memories) ?? current);
+      this.#removeAssets([current.asset.id]);
+    }
+  }
+
+  #removeAssets(ids: string[]) {
     const idSet = new Set<string>(ids);
     updateCachedMemories((memories) =>
       memories
