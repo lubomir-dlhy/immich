@@ -9,7 +9,7 @@
     class?: string;
   };
 
-  type MemoryCardItem = CarouselImageItem & { isSaved?: boolean; type?: MemoryType };
+  type MemoryCardItem = CarouselImageItem & { isSaved?: boolean; type?: MemoryType; preload?: boolean };
 
   const { item, class: className = '' }: Props = $props();
 
@@ -26,7 +26,13 @@
   onmouseenter={() => isBirthday && confettiCount++}
   data-testid="memory-card"
 >
-  <img class="size-full rounded-xl object-cover" src={item.src} alt={item.alt ?? item.title} draggable="false" />
+  <img
+    class="size-full rounded-xl object-cover"
+    loading={item.preload ? 'eager' : 'lazy'}
+    src={item.src}
+    alt={item.alt ?? item.title}
+    draggable="false"
+  />
   {#if item.isSaved}
     <div class="absolute inset-s-2 top-2 p-1">
       <Icon data-testid="favorite-icon" icon={mdiHeart} size="32" class="text-white" />
