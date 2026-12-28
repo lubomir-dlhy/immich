@@ -156,6 +156,26 @@ export class AssetJobRepository {
       .executeTakeFirst();
   }
 
+  @GenerateSql({
+    params: [
+      DummyValue.UUID,
+      { fileSizeInByte: DummyValue.NUMBER, modifyDate: DummyValue.DATE, streamIndex: DummyValue.NUMBER },
+    ],
+  })
+  async hasKeyframesForFile(id: string, file: { fileSizeInByte: number; modifyDate: Date; streamIndex: number }) {
+    const row = await this.db
+      .selectFrom('asset_keyframe')
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset_keyframe.assetId')
+      .innerJoin('asset_video', 'asset_video.assetId', 'asset_keyframe.assetId')
+      .select('asset_keyframe.assetId')
+      .where('asset_keyframe.assetId', '=', id)
+      .where('asset_exif.fileSizeInByte', '=', file.fileSizeInByte)
+      .where('asset_exif.modifyDate', '=', file.modifyDate)
+      .where('asset_video.index', '=', file.streamIndex)
+      .executeTakeFirst();
+    return !!row;
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async getLockedPropertiesForMetadataExtraction(assetId: string) {
     return this.db
