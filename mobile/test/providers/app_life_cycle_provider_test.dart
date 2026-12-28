@@ -303,6 +303,40 @@ void main() {
     expect(websocket.connectCount, 0);
   });
 
+  test('a resume that ends late leaves the newer one running', () async {
+    final newerServerVersion = Completer<ServerVersion?>();
+    when(() => serverInfoService.getServerVersion()).thenAnswer((_) {
+      serverVersionCount++;
+      return serverVersionCount == 1 ? serverVersion.future : newerServerVersion.future;
+    });
+    await lifeCycle.handleAppPause();
+    final older = lifeCycle.handleAppResume();
+    await untilCalled(() => serverInfoService.getServerVersion());
+    await lifeCycle.handleAppPause();
+    final newer = lifeCycle.handleAppResume();
+    await pumpEventQueue();
+    expect(serverVersionCount, 2);
+
+    serverVersion.complete();
+    await older;
+
+    var joined = false;
+    final duplicate = lifeCycle.handleAppResume().then((_) => joined = true);
+    await pumpEventQueue();
+    expect(joined, isFalse);
+
+    newerServerVersion.complete();
+    await Future.wait([newer, duplicate]);
+  });
+
+  test('a pause that ends late leaves the newer one running', () async {
+    serverVersion.complete();
+
+    await Future.wait([lifeCycle.handleAppPause(), lifeCycle.handleAppResume(), lifeCycle.handleAppPause()]);
+
+    expect(lifeCycle.state, AppLifeCycleEnum.paused);
+  });
+
   group('local sync', () {
     const pause = Duration(milliseconds: 500);
 

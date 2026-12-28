@@ -55,17 +55,19 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       _pauseOperation!.complete();
     }
 
-    _resumeOperation = Completer<void>();
+    final operation = _resumeOperation = Completer<void>();
 
     try {
       await _performResume();
     } catch (e, stackTrace) {
       _log.severe("Error during app resume", e, stackTrace);
     } finally {
-      if (!_resumeOperation!.isCompleted) {
-        _resumeOperation!.complete();
+      if (!operation.isCompleted) {
+        operation.complete();
       }
-      _resumeOperation = null;
+      if (identical(_resumeOperation, operation)) {
+        _resumeOperation = null;
+      }
     }
   }
 
@@ -238,7 +240,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       _resumeOperation!.complete();
     }
 
-    _pauseOperation = Completer<void>();
+    final operation = _pauseOperation = Completer<void>();
 
     try {
       unawaited(_ref.read(backgroundWorkerLockServiceProvider).unlock());
@@ -246,10 +248,12 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     } catch (e, stackTrace) {
       _log.severe("Error during app pause", e, stackTrace);
     } finally {
-      if (!_pauseOperation!.isCompleted) {
-        _pauseOperation!.complete();
+      if (!operation.isCompleted) {
+        operation.complete();
       }
-      _pauseOperation = null;
+      if (identical(_pauseOperation, operation)) {
+        _pauseOperation = null;
+      }
     }
   }
 
