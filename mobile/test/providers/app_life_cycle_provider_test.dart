@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -300,5 +301,135 @@ void main() {
     expect(lifeCycle.state, AppLifeCycleEnum.resumed);
     expect(serverVersionCount, 0);
     expect(websocket.connectCount, 0);
+  });
+
+  group('local sync', () {
+    const pause = Duration(milliseconds: 500);
+
+    void withFakeTime(void Function(FakeAsync async) body) => fakeAsync((async) {
+      serverVersion = Completer();
+      body(async);
+    });
+
+    void resume(FakeAsync async) {
+      unawaited(lifeCycle.handleAppPause());
+      async.flushMicrotasks();
+      clearInteractions(lockService);
+      websocket.throwOnConnect = false;
+      unawaited(lifeCycle.handleAppResume());
+      async.flushMicrotasks();
+    }
+
+    test('starts while the server has not answered', () {
+      withFakeTime((async) {
+        resume(async);
+        async.elapse(pause - const Duration(milliseconds: 1));
+        verifyNever(() => backgroundSync.syncLocal(full: any(named: 'full')));
+
+        async.elapse(const Duration(milliseconds: 1));
+        verifyInOrder([
+          () => lockService.lock(),
+          () => backgroundSync.cancelResumeSyncs(),
+          () => backgroundSync.syncLocal(full: false),
+        ]);
+        verifyNever(() => backgroundSync.syncRemote());
+
+        serverVersion.complete();
+        async.elapse(pause);
+        verify(() => backgroundSync.syncRemote()).called(1);
+        verifyNever(() => backgroundSync.cancelResumeSyncs());
+        verifyNever(() => backgroundSync.syncLocal(full: any(named: 'full')));
+      });
+    });
+
+    test('hashing waits for a local sync that outlasts the server', () {
+      withFakeTime((async) {
+        final localSync = Completer<void>();
+        when(() => backgroundSync.syncLocal(full: any(named: 'full'))).thenAnswer((_) => localSync.future);
+        resume(async);
+        serverVersion.complete();
+        async.elapse(pause * 4);
+        verify(() => backgroundSync.syncRemote()).called(1);
+        verifyNever(() => backgroundSync.hashAssets());
+
+        localSync.complete();
+        async.flushMicrotasks();
+        verify(() => backgroundSync.hashAssets()).called(1);
+      });
+    });
+
+    test('does not start when the app is paused right after the resume', () {
+      withFakeTime((async) {
+        resume(async);
+        async.elapse(pause ~/ 2);
+        unawaited(lifeCycle.handleAppPause());
+        async.elapse(pause);
+        serverVersion.complete();
+        async.elapse(pause);
+
+        verifyInOrder([() => lockService.lock(), () => lockService.unlock()]);
+        verifyNever(() => backgroundSync.cancelResumeSyncs());
+        verifyNever(() => backgroundSync.syncLocal(full: any(named: 'full')));
+      });
+    });
+
+    test('starts after the server answered when the app was inactive before', () {
+      withFakeTime((async) {
+        resume(async);
+        lifeCycle.handleAppInactivity();
+        async.elapse(pause);
+        verifyNever(() => backgroundSync.syncLocal(full: any(named: 'full')));
+
+        unawaited(lifeCycle.handleAppResume());
+        serverVersion.complete();
+        async.elapse(pause);
+        verify(() => backgroundSync.syncLocal(full: false)).called(1);
+        verify(() => backgroundSync.syncRemote()).called(1);
+      });
+    });
+
+    test('is retried on the next resume when the app was inactive at its start', () {
+      withFakeTime((async) {
+        resume(async);
+        serverVersion.complete();
+        async.elapse(pause ~/ 2);
+        lifeCycle.handleAppInactivity();
+        async.elapse(pause);
+        verifyNever(() => backgroundSync.syncLocal(full: any(named: 'full')));
+
+        unawaited(lifeCycle.handleAppResume());
+        async.elapse(pause);
+        verify(() => backgroundSync.syncLocal(full: false)).called(1);
+        verify(() => backgroundSync.syncRemote()).called(1);
+      });
+    });
+
+    test('repeats a full sync that the next resume interrupts', () {
+      withFakeTime((async) {
+        final firstSync = Completer<void>();
+        final full = <bool>[];
+        when(() => backgroundSync.syncLocal(full: any(named: 'full'))).thenAnswer((call) async {
+          full.add(call.namedArguments[#full] as bool);
+          if (full.length == 1) {
+            await firstSync.future;
+          }
+        });
+        when(() => backgroundSync.cancelResumeSyncs()).thenAnswer((_) async {
+          if (full.isNotEmpty && !firstSync.isCompleted) {
+            firstSync.complete();
+          }
+        });
+
+        lifeCycle.requestFullResume();
+        resume(async);
+        async.elapse(pause);
+        resume(async);
+        async.elapse(pause);
+        resume(async);
+        async.elapse(pause);
+
+        expect(full, [true, true, false]);
+      });
+    });
   });
 }
