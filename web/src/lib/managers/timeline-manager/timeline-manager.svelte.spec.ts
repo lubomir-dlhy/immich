@@ -259,6 +259,47 @@ describe('TimelineManager', () => {
     });
   });
 
+  describe('updateOptions', () => {
+    const bbox = '-180,-90,180,90';
+
+    test.beforeEach(({ api }) => {
+      api.on({ getTimeBuckets: () => ({ json: [] }) });
+    });
+
+    test('does not reload for a new asset filter with the same ids', async ({ api }) => {
+      const timelineManager = new TimelineManager();
+      await timelineManager.updateOptions({ bbox, assetFilter: new Set(['a', 'b']) });
+      await timelineManager.updateOptions({ bbox, assetFilter: new Set(['b', 'a']) });
+
+      expect(api.getTimeBuckets.calls).toHaveLength(1);
+    });
+
+    test.for([
+      { name: 'other ids', options: { bbox, assetFilter: new Set(['a', 'c']) } },
+      { name: 'fewer ids', options: { bbox, assetFilter: new Set(['a']) } },
+      { name: 'no ids', options: { bbox, assetFilter: new Set<string>() } },
+      { name: 'no asset filter', options: { bbox } },
+      { name: 'another area', options: { bbox: '1,2,3,4', assetFilter: new Set(['a', 'b']) } },
+    ])('reloads for $name', async ({ options }, { api }) => {
+      const timelineManager = new TimelineManager();
+      await timelineManager.updateOptions({ bbox, assetFilter: new Set(['a', 'b']) });
+      await timelineManager.updateOptions(options);
+
+      expect(api.getTimeBuckets.calls).toHaveLength(2);
+    });
+
+    test('compares large asset filters without blocking the page', async () => {
+      const ids = Array.from({ length: 20_000 }, (_, index) => `asset-${index}`);
+      const timelineManager = new TimelineManager();
+      await timelineManager.updateOptions({ assetFilter: new Set(ids) });
+
+      const start = performance.now();
+      await timelineManager.updateOptions({ assetFilter: new Set(ids) });
+
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+  });
+
   describe('loadTimelineMonth ordered by upload date', () => {
     afterEach(() => {
       Settings.defaultZone = 'system';
