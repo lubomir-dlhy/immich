@@ -3,6 +3,7 @@ import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { QueueName } from '@immich/sdk';
 import { expect } from 'vitest';
+import { cleanup } from 'vitest-browser-svelte';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -103,4 +104,19 @@ test('refreshes the queue every three seconds', async ({ data, render, settle, a
   vi.advanceTimersByTime(1);
   await settle();
   await expect.element(app.admin.queue.pausedBadge, beforeNextRefresh).toBeVisible();
+});
+
+test('leaving the page stops the graph', async ({ data, render, settle }) => {
+  data.addQueues(factory.queue({ name: QueueName.FaceDetection }));
+  await render(Page, load);
+  await settle();
+  const removeListener = vi.spyOn(globalThis, 'removeEventListener');
+
+  cleanup();
+
+  const requestFrame = vi.spyOn(globalThis, 'requestAnimationFrame');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(requestFrame).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(removeListener.mock.calls.map(([type]) => type)).toContain('dppxchange');
 });
