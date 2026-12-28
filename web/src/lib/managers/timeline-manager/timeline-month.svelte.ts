@@ -50,6 +50,9 @@ export class TimelineMonth {
   );
   loader: CancellableTask | undefined;
   changesWhileLoading: LiveChange[] = [];
+  // Never shrinks: may list assets that left this month, but never misses one that is in it.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  #addedAssetIds = new Set<string>();
   isHeightActual: boolean = $state(false);
 
   readonly title: string;
@@ -133,6 +136,15 @@ export class TimelineMonth {
     }
 
     return this.timelineDays.sort((a, b) => b.day - a.day);
+  }
+
+  mayContainAny(ids: Set<string>) {
+    for (const id of ids) {
+      if (this.#addedAssetIds.has(id)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   runAssetCallback(ids: Set<string>, callback: (asset: TimelineAsset) => void | { remove?: boolean }) {
@@ -265,6 +277,7 @@ export class TimelineMonth {
       addContext.newTimelineDays.add(timelineDay);
     }
 
+    this.#addedAssetIds.add(timelineAsset.id);
     const viewerAsset = new ViewerAsset(timelineAsset);
     timelineDay.viewerAssets.push(viewerAsset);
     addContext.changedTimelineDays.add(timelineDay);

@@ -1,4 +1,5 @@
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
+import { GroupInsertionCache } from '#lib/managers/timeline-manager/group-insertion-cache.svelte.ts';
 import { getTimelineMonthByDate } from '#lib/managers/timeline-manager/internal/search-support.svelte.ts';
 import { websocketEvents } from '#lib/stores/websocket.ts';
 import { fromISODateTimeUTCToObject, fromTimelinePlainDateTime } from '#lib/utils/timeline-util.ts';
@@ -502,6 +503,61 @@ describe('TimelineManager', () => {
       expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 1 })?.getAssets().length).toEqual(0);
       expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 })).not.toBeUndefined();
       expect(getTimelineMonthByDate(timelineManager, { year: 2024, month: 3 })?.getAssets().length).toEqual(1);
+    });
+
+    describe('with an asset in each of three months', () => {
+      const dates = ['2024-03-20T12:00:00.000Z', '2024-02-20T12:00:00.000Z', '2024-01-20T12:00:00.000Z'];
+      const withDate = (asset: TimelineAsset, date: string) =>
+        deriveLocalDateTimeFromFileCreatedAt({ ...asset, fileCreatedAt: fromISODateTimeUTCToObject(date) });
+      const idsByMonth = () => timelineManager.months.map((month) => month.getAssets().map(({ id }) => id));
+      let assets: TimelineAsset[];
+
+      beforeEach(() => {
+        assets = dates.map((date) => withDate(factory.timelineAsset({ isFavorite: false }), date));
+        timelineManager.upsertAssets(assets);
+      });
+
+      afterEach(() => {
+        timelineManager.destroy();
+      });
+
+      test('searches only the month that has the asset', () => {
+        const searches = timelineManager.months.map((month) => vi.spyOn(month, 'runAssetCallback'));
+
+        timelineManager.upsertAssets([{ ...assets[2], isFavorite: true }]);
+        timelineManager.removeAssets(['unknown']);
+
+        expect(searches.map(({ mock }) => mock.calls.length)).toEqual([0, 0, 1]);
+        expect(timelineManager.months[2].getFirstAsset().isFavorite).toBe(true);
+      });
+
+      test('finds an asset after it moved away and back', () => {
+        const [march, , january] = assets;
+
+        timelineManager.upsertAssets([withDate(january, dates[0])]);
+        expect(idsByMonth()[0]).toHaveLength(2);
+        expect(idsByMonth()[2]).toEqual([]);
+
+        timelineManager.upsertAssets([withDate(january, dates[2])]);
+        expect(idsByMonth()).toEqual(assets.map(({ id }) => [id]));
+
+        timelineManager.removeAssets([january.id]);
+        timelineManager.upsertAssets([{ ...march, isFavorite: true }]);
+        expect(idsByMonth()).toEqual([[march.id], [assets[1].id], []]);
+        expect(timelineManager.months[0].getFirstAsset().isFavorite).toBe(true);
+      });
+
+      test('changes only the first of two copies', () => {
+        const [, february] = assets;
+        timelineManager.months[2].addTimelineAsset(withDate(february, dates[2]), new GroupInsertionCache());
+
+        timelineManager.update([february.id], (asset) => void (asset.isFavorite = true));
+
+        const copies = timelineManager.months
+          .flatMap((month) => month.getAssets())
+          .filter(({ id }) => id === february.id);
+        expect(copies.map(({ isFavorite }) => isFavorite)).toEqual([true, false]);
+      });
     });
 
     test('asset is removed during upsert when TimelineManager if visibility changes', async () => {
