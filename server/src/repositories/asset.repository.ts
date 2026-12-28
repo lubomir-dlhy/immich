@@ -164,6 +164,11 @@ const getBoundingCircle = (bbox: BoundingBox) => {
   return { centerLatitude, centerLongitude, radius };
 };
 
+const LARGE_AREA_DEGREES = 2;
+
+const isLargeArea = ({ west, south, east, north }: BoundingBox) =>
+  Math.max(north - south, west <= east ? east - west : east + 360 - west) > LARGE_AREA_DEGREES;
+
 const withBoundingBox = <T>(qb: SelectQueryBuilder<DB, 'asset' | 'asset_exif', T>, bbox: BoundingBox) => {
   const { west, south, east, north } = bbox;
   const withLatitude = qb.where('asset_exif.latitude', '>=', south).where('asset_exif.latitude', '<=', north);
@@ -804,6 +809,10 @@ export class AssetRepository {
           .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
           .$if(!!options.bbox, (qb) => {
             const bbox = options.bbox!;
+            if (isLargeArea(bbox)) {
+              return withBoundingBox(qb.innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId'), bbox);
+            }
+
             const circle = getBoundingCircle(bbox);
 
             const withBoundingCircle = qb
@@ -904,6 +913,10 @@ export class AssetRepository {
           .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
           .$if(!!options.bbox, (qb) => {
             const bbox = options.bbox!;
+            if (isLargeArea(bbox)) {
+              return withBoundingBox(qb, bbox);
+            }
+
             const circle = getBoundingCircle(bbox);
 
             const withBoundingCircle = qb.where(
