@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Insertable } from 'kysely';
-import { isUndefined, omitBy } from 'lodash-es';
+import { chunk, isUndefined, omitBy } from 'lodash-es';
 import { Chunked, OnJob } from 'src/decorators.js';
 import { BulkIdErrorReason, BulkIdResponseDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
@@ -58,6 +58,8 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, findOrFail, hasSomeDefined, isFacialRecognitionEnabled } from 'src/utils/misc.js';
 import { FaceBoundingBox, getOutputDimensions, inverseTransformFaceBoundingBox } from 'src/utils/transform.js';
 
+const REASSIGN_BATCH_SIZE = 1000;
+
 const personKey = ({ ownerId, personGroupId }: PersonId) => `${ownerId}/${personGroupId}`;
 const shareKey = ({ personId, sharedWithId }: { personId: string; sharedWithId: string }) =>
   `${personId}/${sharedWithId}`;
@@ -101,22 +103,21 @@ export class PersonService extends BaseService {
 
     const person = await this.findOrFail(auth, personGroupId);
 
-    const result: PersonResponseDto[] = [];
     const changedGroupIds = new Set<string>();
     const changeFeaturePhoto = new Map<string, PersonId>();
-    for (const data of dto.data) {
-      const faces = await this.personRepository.getFacesByIds(
-        [{ personGroupId: data.personId, assetId: data.assetId }],
+    for (const items of chunk(dto.data, REASSIGN_BATCH_SIZE)) {
+      const matches = await this.personRepository.getFacesByIds(
+        items.map(({ personId, assetId }) => ({ personGroupId: personId, assetId })),
         { viewingUserId: auth.user.id },
       );
+      const allowedIds = await this.checkAccess({
+        auth,
+        permission: Permission.PersonCreate,
+        ids: matches.map(({ id }) => id),
+      });
+      const faces = matches.filter(({ id }) => allowedIds.has(id));
 
       for (const face of faces) {
-        const ids = await this.checkAccess({ auth, permission: Permission.PersonCreate, ids: [face.id] });
-
-        if (ids.size !== 1) {
-          continue;
-        }
-
         if (person.faceAssetId === null) {
           changeFeaturePhoto.set(personKey(person), person);
         }
@@ -124,11 +125,13 @@ export class PersonService extends BaseService {
           changeFeaturePhoto.set(personKey(face.person), face.person);
         }
 
-        await this.personRepository.reassignFace(face.id, person.personGroupId);
-        changedGroupIds.add(person.personGroupId).add(data.personId);
+        changedGroupIds.add(person.personGroupId).add(face.personGroupId!);
       }
 
-      result.push(mapPerson(person));
+      await this.personRepository.reassignFacesByIds(
+        faces.map(({ id }) => id),
+        person.personGroupId,
+      );
     }
     if (changeFeaturePhoto.size > 0) {
       await this.createNewFeaturePhoto(changeFeaturePhoto.values().toArray());
@@ -142,7 +145,7 @@ export class PersonService extends BaseService {
       this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.faces()] });
     }
 
-    return result;
+    return dto.data.map(() => mapPerson(person));
   }
 
   async reassignFacesById(auth: AuthDto, personGroupId: string, dto: FaceDto): Promise<PersonResponseDto> {

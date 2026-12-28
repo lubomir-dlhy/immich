@@ -795,7 +795,7 @@ describe(PersonService.name, () => {
       mocks.access.person.checkFaceOwnerAccess.mockResolvedValue(new Set([face.id]));
       mocks.person.getByGroupId.mockResolvedValue(person);
       mocks.person.getFacesByIds.mockResolvedValue([getForAssetFace(face)]);
-      mocks.person.reassignFace.mockResolvedValue(1);
+      mocks.person.reassignFacesByIds.mockResolvedValue();
       mocks.person.getForMergePerson.mockResolvedValue([person, source]);
 
       await sut.reassignFaces(auth, person.personGroupId, {
@@ -821,10 +821,9 @@ describe(PersonService.name, () => {
       mocks.person.getByGroupId.mockResolvedValue(person);
       mocks.access.person.checkFaceOwnerAccess.mockResolvedValue(new Set([face.id]));
       mocks.person.getFacesByIds.mockResolvedValue([getForAssetFace(face)]);
-      mocks.person.reassignFace.mockResolvedValue(1);
+      mocks.person.reassignFacesByIds.mockResolvedValue();
       mocks.person.getRandomFace.mockResolvedValue(AssetFaceFactory.create());
       mocks.person.refreshFaces.mockResolvedValue();
-      mocks.person.reassignFace.mockResolvedValue(5);
       mocks.person.update.mockResolvedValue(person);
       mocks.person.getForMergePerson.mockResolvedValue([person]);
 
@@ -839,6 +838,38 @@ describe(PersonService.name, () => {
           name: JobName.PersonGenerateThumbnail,
           data: { ownerId: person.ownerId, personGroupId: person.personGroupId },
         },
+      ]);
+    });
+
+    it('should look up and move faces in batches', async () => {
+      const auth = AuthFactory.create();
+      const person = PersonFactory.create({ ownerId: auth.user.id, faceAssetId: newUuid() });
+      const source = PersonFactory.create({ ownerId: auth.user.id });
+      const faces = Array.from({ length: 1001 }, () =>
+        AssetFaceFactory.create({ personGroupId: source.personGroupId }),
+      );
+      const data = faces.map(({ assetId }) => ({ personId: source.personGroupId, assetId }));
+      mocks.access.person.checkAccess.mockResolvedValue(
+        new Set([person, source].map(({ personGroupId }) => ({ personGroupId, ownerId: auth.user.id }))),
+      );
+      mocks.access.person.checkFaceOwnerAccess.mockImplementation((_, ids) => Promise.resolve(ids));
+      mocks.person.getByGroupId.mockResolvedValue(person);
+      mocks.person.getFacesByIds.mockImplementation((ids) => {
+        const assetIds = new Set(ids.map(({ assetId }) => assetId));
+        return Promise.resolve(
+          faces.filter(({ assetId }) => assetIds.has(assetId)).map((face) => getForAssetFace(face)),
+        );
+      });
+      mocks.person.reassignFacesByIds.mockResolvedValue();
+      mocks.person.getForMergePerson.mockResolvedValue([person, source]);
+
+      await expect(sut.reassignFaces(auth, person.personGroupId, { data })).resolves.toHaveLength(1001);
+
+      const ids = faces.map(({ id }) => id);
+      expect(mocks.person.getFacesByIds).toHaveBeenCalledTimes(2);
+      expect(mocks.person.reassignFacesByIds.mock.calls).toEqual([
+        [ids.slice(0, 1000), person.personGroupId],
+        [ids.slice(1000), person.personGroupId],
       ]);
     });
   });

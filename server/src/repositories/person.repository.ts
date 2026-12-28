@@ -592,6 +592,39 @@ export class PersonRepository {
     return Number(result.numChangedRows ?? 0);
   }
 
+  @GenerateSql({ params: [[DummyValue.UUID], DummyValue.UUID] })
+  async reassignFacesByIds(assetFaceIds: string[], newPersonGroupId: string): Promise<void> {
+    const remaining = new Set(assetFaceIds);
+    while (remaining.size > 0) {
+      const updated = await this.db
+        .with('unlocked', (qb) =>
+          qb
+            .selectFrom('asset_face')
+            .select('asset_face.id')
+            .where('asset_face.id', '=', anyUuid([...remaining]))
+            .forNoKeyUpdate()
+            .skipLocked(),
+        )
+        .updateTable('asset_face')
+        .from('unlocked')
+        .set({ personGroupId: newPersonGroupId })
+        .whereRef('asset_face.id', '=', 'unlocked.id')
+        .returning('asset_face.id')
+        .execute();
+      for (const { id } of updated) {
+        remaining.delete(id);
+      }
+
+      // waiting for a locked face while holding others could deadlock, so wait for it in its own statement
+      const [locked] = remaining;
+      if (!locked) {
+        return;
+      }
+      await this.reassignFace(locked, newPersonGroupId);
+      remaining.delete(locked);
+    }
+  }
+
   @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID }] })
   getByGroupId({ ownerId, personGroupId }: PersonId) {
     return this.db
@@ -923,8 +956,13 @@ export class PersonRepository {
       .selectFrom('asset_face')
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
-      .where('asset_face.assetId', 'in', assetIds)
-      .where('asset_face.personGroupId', 'in', personGroupIds)
+      .where(({ eb, refTuple }) =>
+        eb(
+          refTuple('asset_face.assetId', 'asset_face.personGroupId'),
+          'in',
+          sql<[string, string]>`(select unnest(${assetIds}::uuid[]), unnest(${personGroupIds}::uuid[]))`,
+        ),
+      )
       .where('asset_face.deletedAt', 'is', null)
       .execute();
   }

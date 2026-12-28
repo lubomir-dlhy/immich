@@ -114,6 +114,87 @@ describe(PersonService.name, () => {
         }),
       ).resolves.toEqual([expect.objectContaining({ id: person.personGroupId })]);
     });
+
+    it('should only move the requested photos of each person', async () => {
+      const { ctx, sut } = setup(await getKyselyDB());
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const { person: target } = await ctx.newPerson({ ownerId: user.id });
+      const { person: source1 } = await ctx.newPerson({ ownerId: user.id });
+      const { person: source2 } = await ctx.newPerson({ ownerId: user.id });
+      const { asset: asset1 } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: asset2 } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: trashed } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+      const { asset: foreign } = await ctx.newAsset({ ownerId: other.id });
+      const newFace = async (assetId: string, personGroupId: string, deletedAt?: Date) => {
+        const { assetFace } = await ctx.newAssetFace({ assetId, personGroupId, deletedAt });
+        return assetFace.id!;
+      };
+
+      const moved = [
+        await newFace(asset1.id, source1.personGroupId),
+        await newFace(asset1.id, source1.personGroupId),
+        await newFace(asset2.id, source2.personGroupId),
+      ];
+      await newFace(asset1.id, source2.personGroupId);
+      await newFace(asset2.id, source1.personGroupId);
+      await newFace(asset1.id, source1.personGroupId, new Date());
+      await newFace(trashed.id, source1.personGroupId);
+      await newFace(foreign.id, source1.personGroupId);
+
+      const data = [
+        { personId: source1.personGroupId, assetId: asset1.id },
+        { personId: source1.personGroupId, assetId: asset1.id },
+        { personId: source2.personGroupId, assetId: asset2.id },
+        { personId: source1.personGroupId, assetId: trashed.id },
+        { personId: source1.personGroupId, assetId: foreign.id },
+        { personId: source1.personGroupId, assetId: newUuid() },
+      ];
+      await expect(sut.reassignFaces(factory.auth({ user }), target.personGroupId, { data })).resolves.toEqual(
+        data.map(() => expect.objectContaining({ id: target.personGroupId })),
+      );
+
+      const faces = await ctx.database
+        .selectFrom('asset_face')
+        .select('id')
+        .where('personGroupId', '=', target.personGroupId)
+        .execute();
+      expect(faces.map(({ id }) => id).toSorted()).toEqual(moved.toSorted());
+    });
+
+    it('should not hold on to other faces while waiting for a locked one', async () => {
+      const { ctx, sut } = setup(await getKyselyDB());
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const { person: target } = await ctx.newPerson({ ownerId: user.id });
+      const { person: source } = await ctx.newPerson({ ownerId: user.id });
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const [free, locked] = [newUuid(), newUuid()].toSorted();
+      await ctx.newAssetFace({ id: free, assetId: asset.id, personGroupId: source.personGroupId });
+      await ctx.newAssetFace({ id: locked, assetId: asset.id, personGroupId: source.personGroupId });
+      const getMoved = async () => {
+        const faces = await ctx.database
+          .selectFrom('asset_face')
+          .select('id')
+          .where('personGroupId', '=', target.personGroupId)
+          .orderBy('id')
+          .execute();
+        return faces.map(({ id }) => id);
+      };
+
+      const { reassign } = await ctx.database.transaction().execute(async (trx) => {
+        await trx.selectFrom('asset_face').select('id').where('id', '=', locked).forUpdate().execute();
+        const reassign = sut.reassignFaces(factory.auth({ user }), target.personGroupId, {
+          data: [{ personId: source.personGroupId, assetId: asset.id }],
+        });
+        await vi.waitFor(async () => expect(await getMoved()).toEqual([free]));
+        return { reassign };
+      });
+
+      await reassign;
+      await expect(getMoved()).resolves.toEqual([free, locked]);
+    });
   });
 
   describe('getAll', () => {

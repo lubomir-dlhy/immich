@@ -859,6 +859,33 @@ set
 where
   "asset_face"."id" = $2
 
+-- PersonRepository.reassignFacesByIds
+with
+  "unlocked" as (
+    select
+      "asset_face"."id"
+    from
+      "asset_face"
+    where
+      "asset_face"."id" = any ($1::uuid[])
+    for no key update
+      skip locked
+  )
+update "asset_face"
+set
+  "personGroupId" = $2
+from
+  "unlocked"
+where
+  "asset_face"."id" = "unlocked"."id"
+returning
+  "asset_face"."id"
+update "asset_face"
+set
+  "personGroupId" = $1
+where
+  "asset_face"."id" = $2
+
 -- PersonRepository.getByGroupId
 select
   "person".*,
@@ -1310,8 +1337,14 @@ select
 from
   "asset_face"
 where
-  "asset_face"."assetId" in ($5)
-  and "asset_face"."personGroupId" in ($6)
+  (
+    "asset_face"."assetId",
+    "asset_face"."personGroupId"
+  ) in (
+    select
+      unnest($5::uuid[]),
+      unnest($6::uuid[])
+  )
   and "asset_face"."deletedAt" is null
 
 -- PersonRepository.getRandomFace
