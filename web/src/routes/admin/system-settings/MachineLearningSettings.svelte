@@ -272,7 +272,6 @@
         <div class="ms-4 mt-4 flex flex-col gap-4">
           <SettingSwitch
             title={$t('admin.machine_learning_pet_recognition_setting')}
-            subtitle={$t('admin.machine_learning_pet_recognition_setting_description')}
             key="machineLearning.petRecognition.enabled"
             bind:checked={configToEdit.machineLearning.petRecognition.enabled}
             disabled={!configToEdit.machineLearning.enabled}
@@ -282,15 +281,14 @@
 
           <SettingSelect
             label={$t('admin.machine_learning_pet_detection_model')}
-            desc={$t('admin.machine_learning_pet_detection_model_description')}
             name="pet-detection-model"
             key="machineLearning.petRecognition.detectionModelName"
             bind:value={configToEdit.machineLearning.petRecognition.detectionModelName}
             options={[
-              { value: 'dfine_l_coco', text: 'D-FINE-L (recommended, COCO cats and dogs)' },
-              { value: 'yolox_x', text: 'YOLOX-X (legacy, COCO cats and dogs)' },
-              { value: 'yolox_m', text: 'YOLOX-M (legacy, COCO cats and dogs)' },
-              { value: 'yolox_s', text: 'YOLOX-S (legacy, COCO cats and dogs)' },
+              { value: 'dfine_l_coco', text: 'D-FINE-L (recommended)' },
+              { value: 'yolox_x', text: 'YOLOX-X (legacy)' },
+              { value: 'yolox_m', text: 'YOLOX-M (legacy)' },
+              { value: 'yolox_s', text: 'YOLOX-S (legacy)' },
             ]}
             disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
             isEdited={configToEdit.machineLearning.petRecognition.detectionModelName !==
@@ -299,11 +297,10 @@
 
           <SettingSelect
             label={$t('admin.machine_learning_pet_embedding_model')}
-            desc={$t('admin.machine_learning_pet_embedding_model_description')}
             name="pet-embedding-model"
             key="machineLearning.petRecognition.recognitionModelName"
             bind:value={configToEdit.machineLearning.petRecognition.recognitionModelName}
-            options={[{ value: 'ViT-B-32__openai', text: 'ViT-B-32 OpenAI (512 dimensions)' }]}
+            options={[{ value: 'ViT-B-32__openai', text: 'ViT-B-32 OpenAI' }]}
             disabled={!configToEdit.machineLearning.enabled || !configToEdit.machineLearning.petRecognition.enabled}
             isEdited={configToEdit.machineLearning.petRecognition.recognitionModelName !==
               config.machineLearning.petRecognition.recognitionModelName}

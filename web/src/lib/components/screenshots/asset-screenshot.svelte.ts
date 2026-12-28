@@ -21,6 +21,10 @@ export const createAssetScreenshotQuery = (getAsset: () => AssetResponseDto) => 
     get enabled() {
       return enabled;
     },
+    get failed() {
+      return enabled && query.isError;
+    },
+    retry: () => query.refetch(),
     get screenshot() {
       return enabled ? query.data : undefined;
     },

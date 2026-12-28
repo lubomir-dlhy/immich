@@ -5,7 +5,7 @@
   import { Route } from '#lib/route.ts';
   import { getScreenshotActions } from '#lib/services/screenshot.service.ts';
   import { ScreenshotState, type AssetResponseDto } from '@immich/sdk';
-  import { ActionButton, Link, Text, type ActionItem } from '@immich/ui';
+  import { ActionButton, Button, Link, Text, type ActionItem } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -28,7 +28,7 @@
 </script>
 
 {#if screenshot}
-  {const actions = getScreenshotActions($t, screenshot)}
+  {const actions = $derived(getScreenshotActions($t, screenshot))}
   <section class="mt-4 px-4" aria-labelledby="detail-panel-screenshot-heading" data-testid="detail-panel-screenshot">
     <div class="flex h-10 w-full items-center justify-between text-sm">
       <Text id="detail-panel-screenshot-heading" size="small" color="muted">{$t('screenshot')}</Text>
@@ -80,6 +80,14 @@
         <ActionButton action={actions.ChangeTopics} type="button" size="tiny" />
         <ActionButton action={actions.RemoveFromScreenshots} type="button" size="tiny" />
       </div>
+    </div>
+  </section>
+{:else if assetScreenshot.failed}
+  <section class="mt-4 px-4 text-sm">
+    <Text size="small" color="muted">{$t('screenshot')}</Text>
+    <div class="flex items-center justify-between gap-2" role="alert">
+      <p class="text-danger">{$t('screenshot_details_failed')}</p>
+      <Button size="small" variant="ghost" onclick={() => void assetScreenshot.retry()}>{$t('retry')}</Button>
     </div>
   </section>
 {/if}

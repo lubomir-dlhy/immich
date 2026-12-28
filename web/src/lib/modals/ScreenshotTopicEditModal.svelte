@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TopicIconPicker from '#lib/components/screenshots/TopicIconPicker.svelte';
   import { createQuery, executeMutation } from '#lib/queries/client.ts';
   import {
     createScreenshotTopicMutation,
@@ -29,25 +30,6 @@
       .filter(({ id }) => id !== topic?.id)
       .map(({ id, name, icon }) => ({ label: `${icon || '🗂️'} ${name}`, value: id })),
   ]);
-
-  const suggestedIcons = [
-    '📚',
-    '💡',
-    '🍳',
-    '🛠️',
-    '🛒',
-    '📍',
-    '💻',
-    '🎬',
-    '📰',
-    '💬',
-    '✈️',
-    '💪',
-    '🎨',
-    '🎵',
-    '💰',
-    '🧠',
-  ];
 
   let name = $state(topic?.name ?? '');
   let icon = $state(topic?.icon ?? '');
@@ -110,12 +92,14 @@
   <div class="flex flex-col gap-4">
     <div class="flex items-end gap-3">
       <Field label={$t('icon')} class="w-20 shrink-0">
-        <Input bind:value={icon} maxlength={16} class="text-center text-xl" />
+        <Input bind:value={icon} maxlength={16} placeholder="🗂️" class="text-center text-xl" />
       </Field>
       <Field label={$t('name')} required class="grow">
         <Input bind:value={name} maxlength={60} placeholder={$t('screenshot_topic_name_placeholder')} />
       </Field>
     </div>
+
+    <TopicIconPicker bind:value={icon} />
 
     <Field
       label={$t('screenshot_topic_parent')}
@@ -124,22 +108,5 @@
     >
       <Select bind:value={parentId} options={parentOptions} />
     </Field>
-
-    <div class="flex flex-wrap gap-1" role="group" aria-label={$t('suggested_icons')}>
-      {#each suggestedIcons as suggestion (suggestion)}
-        <button
-          type="button"
-          class={[
-            'flex size-9 items-center justify-center rounded-lg text-lg transition-colors outline-none hover:bg-light-200 focus-visible:ring-2 focus-visible:ring-primary',
-            icon === suggestion && 'bg-primary/15 ring-1 ring-primary/40',
-          ]}
-          aria-label={suggestion}
-          aria-pressed={icon === suggestion}
-          onclick={() => (icon = suggestion)}
-        >
-          {suggestion}
-        </button>
-      {/each}
-    </div>
   </div>
 </FormModal>

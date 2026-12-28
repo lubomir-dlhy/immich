@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenshotTopicEditModal from '#lib/modals/ScreenshotTopicEditModal.svelte';
+  import { revealInStrip } from '#lib/utils/screenshot-utils.ts';
   import type { ScreenshotTopicResponseDto } from '@immich/sdk';
   import { ContextMenuButton, Icon, modalManager, type ActionItem } from '@immich/ui';
   import { mdiPlus } from '@mdi/js';
@@ -40,8 +41,8 @@
   </button>
 
   {#each subtopics as subtopic (subtopic.id)}
-    {const selected = selectedId === subtopic.id}
-    <div class={[chipClass(selected), 'pe-1']}>
+    {const selected = $derived(selectedId === subtopic.id)}
+    <div {@attach selected && revealInStrip} class={[chipClass(selected), 'pe-1']}>
       <button
         type="button"
         class="inline-flex items-center gap-1.5 outline-none"

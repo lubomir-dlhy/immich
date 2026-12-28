@@ -25,7 +25,6 @@
 
         <SettingSwitch
           title={$t('admin.screenshot_analysis_enabled')}
-          subtitle={$t('admin.screenshot_analysis_enabled_description')}
           key="screenshotAnalysis.enabled"
           bind:checked={configToEdit.screenshotAnalysis.enabled}
         />
@@ -46,7 +45,6 @@
         <SettingInputField
           inputType={SettingInputFieldType.PASSWORD}
           label={$t('api_key')}
-          description={$t('admin.screenshot_analysis_api_key_description')}
           key="screenshotAnalysis.apiKey"
           bind:value={configToEdit.screenshotAnalysis.apiKey}
           {disabled}
@@ -56,7 +54,6 @@
         <SettingInputField
           inputType={SettingInputFieldType.TEXT}
           label={$t('admin.screenshot_analysis_model')}
-          description={$t('admin.screenshot_analysis_model_description')}
           key="screenshotAnalysis.model"
           bind:value={configToEdit.screenshotAnalysis.model}
           required={true}

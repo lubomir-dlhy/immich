@@ -3,6 +3,7 @@
   import PersonIndicator from '#lib/components/faces-page/PersonIndicator.svelte';
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import MemoryCard from '#lib/components/memories/MemoryCard.svelte';
+  import PetThumbnail from '#lib/components/pets/PetThumbnail.svelte';
   import ScreenshotReviewCard from '#lib/components/screenshots/ScreenshotReviewCard.svelte';
   import EmptyPlaceholder from '#lib/components/shared-components/EmptyPlaceholder.svelte';
   import SingleGridRow from '#lib/components/shared-components/SingleGridRow.svelte';
@@ -20,8 +21,7 @@
   import { getAltText } from '#lib/utils/thumbnail-util.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import { AssetMediaSize, ScreenshotState } from '@immich/sdk';
-  import { Icon, ImageCarousel } from '@immich/ui';
-  import { mdiPaw } from '@mdi/js';
+  import { ImageCarousel } from '@immich/ui';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 
@@ -131,35 +131,14 @@
       <SingleGridRow class="grid grid-flow-col grid-auto-fill-20 gap-x-4 md:grid-auto-fill-28">
         {#snippet children({ itemCount })}
           {#each pets.slice(0, itemCount) as pet (pet.id)}
-            <a href={Route.search({ petIds: [pet.id] })} class="relative text-center">
-              <div
-                class="aspect-square overflow-hidden rounded-full bg-gray-100 shadow-md ring-1 ring-black/5 dark:bg-gray-800"
-              >
-                {#if pet.featureAssetId && pet.imageWidth && pet.imageHeight && pet.boundingBoxX1 !== undefined && pet.boundingBoxY1 !== undefined && pet.boundingBoxX2 !== undefined && pet.boundingBoxY2 !== undefined}
-                  <svg
-                    class="size-full"
-                    viewBox={`${pet.boundingBoxX1} ${pet.boundingBoxY1} ${Math.max(1, pet.boundingBoxX2 - pet.boundingBoxX1)} ${Math.max(1, pet.boundingBoxY2 - pet.boundingBoxY1)}`}
-                    role="img"
-                    aria-label={pet.name || $t('unrecognized_pet')}
-                  >
-                    <image
-                      href={getAssetMediaUrl({ id: pet.featureAssetId, size: AssetMediaSize.Preview })}
-                      width={pet.imageWidth}
-                      height={pet.imageHeight}
-                      preserveAspectRatio="xMidYMid slice"
-                    />
-                  </svg>
-                {:else}
-                  <div class="flex size-full items-center justify-center">
-                    <Icon icon={mdiPaw} size="40" class="text-gray-400" />
-                  </div>
-                {/if}
-              </div>
+            <a
+              href={Route.search({ petIds: [pet.id] })}
+              aria-label={pet.name || $t('unrecognized_pet')}
+              class="relative text-center"
+            >
+              <PetThumbnail {pet} class="aspect-square rounded-full" />
               <p class="mt-2 truncate text-sm font-medium dark:text-white">
-                {pet.name || $t('unrecognized_pet')}
-              </p>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
-                {$t('items_count', { values: { count: pet.assetCount ?? 0 } })}
+                {pet.name}
               </p>
             </a>
           {/each}
