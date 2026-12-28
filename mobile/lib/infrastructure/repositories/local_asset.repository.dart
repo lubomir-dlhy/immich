@@ -256,7 +256,12 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
   }
 
   Future<void> updatePreviousChecksum(String id, String checksum) async {
-    final query = _db.localAssetEntity.update()..where((row) => row.id.equals(id));
-    await query.write(LocalAssetEntityCompanion(previousChecksum: Value(checksum)));
+    final table = _db.localAssetEntity;
+    // no table updates: nothing watches this column, and announcing the write reloads the whole timeline
+    await _db.customUpdate(
+      'UPDATE ${table.actualTableName} SET ${table.previousChecksum.name} = ? WHERE ${table.id.name} = ?',
+      variables: [Variable.withString(checksum), Variable.withString(id)],
+      updates: const {},
+    );
   }
 }
