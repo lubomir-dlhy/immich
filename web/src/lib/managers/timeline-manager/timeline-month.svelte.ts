@@ -3,6 +3,7 @@ import {
   isInOrNearViewport as isInOrNearViewportUtil,
   isInViewport as isInViewportUtil,
 } from '#lib/managers/timeline-manager/internal/intersection-support.svelte.ts';
+import type { LiveChange } from '#lib/managers/timeline-manager/internal/live-change-support.ts';
 import { CancellableTask } from '#lib/utils/cancellable-task.ts';
 import { handleError } from '#lib/utils/handle-error.ts';
 import {
@@ -48,6 +49,7 @@ export class TimelineMonth {
       : this.#initialCount,
   );
   loader: CancellableTask | undefined;
+  changesWhileLoading: LiveChange[] = [];
   isHeightActual: boolean = $state(false);
 
   readonly title: string;
@@ -95,6 +97,10 @@ export class TimelineMonth {
     } else {
       this.cancel();
     }
+  }
+
+  get isLoading() {
+    return !this.isLoaded && !!this.loader?.loading;
   }
 
   get isInOrNearViewport() {

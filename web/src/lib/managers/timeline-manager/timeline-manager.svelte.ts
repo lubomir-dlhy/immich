@@ -4,6 +4,12 @@ import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { GroupInsertionCache } from '#lib/managers/timeline-manager/group-insertion-cache.svelte.ts';
 import { updateTimelineMonthViewportProximity } from '#lib/managers/timeline-manager/internal/intersection-support.svelte.ts';
 import { updateGeometry } from '#lib/managers/timeline-manager/internal/layout-support.svelte.ts';
+import {
+  addLoadedAssets,
+  recordLiveChange,
+  replaceAsset,
+  type LiveChange,
+} from '#lib/managers/timeline-manager/internal/live-change-support.ts';
 import { loadFromTimeBuckets } from '#lib/managers/timeline-manager/internal/load-support.svelte.ts';
 import {
   findClosestTimelineMonthForDate,
@@ -28,7 +34,13 @@ import {
   type TimelineDateTime,
   type TimelineYearMonth,
 } from '#lib/utils/timeline-util.ts';
-import { AssetOrder, AssetOrderBy, AssetVisibility, type AssetResponseDto } from '@immich/sdk';
+import {
+  AssetOrder,
+  AssetOrderBy,
+  AssetVisibility,
+  type AssetResponseDto,
+  type TimeBucketAssetResponseDto,
+} from '@immich/sdk';
 import { clamp, isEqualWith } from 'lodash-es';
 import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 import { isMismatched, updateObject } from './internal/utils.svelte';
@@ -125,7 +137,7 @@ export class TimelineManager extends VirtualScrollManager {
         AssetUpdate: (asset: AssetResponseDto) => {
           const timelineAsset = toTimelineAsset(asset);
           if (this.#options.albumId || this.#options.personId) {
-            this.#updateAssets([timelineAsset]);
+            this.#applyLiveChange([timelineAsset.id], (_, isReplay) => this.#updateAssets([timelineAsset], isReplay));
           } else {
             this.upsertAssets([timelineAsset]);
           }
@@ -437,15 +449,37 @@ export class TimelineManager extends VirtualScrollManager {
   }
 
   upsertAssets(assets: TimelineAsset[]) {
-    const notUpdated = this.#updateAssets(assets);
-    const notExcluded = notUpdated.filter((asset) => !this.isExcluded(asset));
-    this.addAssetsUpsertSegments([...notExcluded]);
+    this.#upsertAssets(assets, (asset) => !this.isExcluded(asset));
   }
 
   upsertAssetsFromLiveEvent(assets: TimelineAsset[]) {
-    const notUpdated = this.#updateAssets(assets);
-    const insertable = notUpdated.filter((asset) => this.canInsertAssetFromLiveEvent(asset));
-    this.addAssetsUpsertSegments(insertable);
+    this.#upsertAssets(assets, (asset) => this.canInsertAssetFromLiveEvent(asset));
+  }
+
+  #upsertAssets(assets: TimelineAsset[], canInsert: (asset: TimelineAsset) => boolean) {
+    this.#applyLiveChange(
+      assets.map(({ id }) => id),
+      (ids, isReplay) => {
+        const notUpdated = this.#updateAssets(
+          assets.filter(({ id }) => ids.has(id)),
+          isReplay,
+        );
+        this.addAssetsUpsertSegments(notUpdated.filter((asset) => canInsert(asset)));
+      },
+    );
+  }
+
+  addLoadedAssets(month: TimelineMonth, response: TimeBucketAssetResponseDto) {
+    if (!this.months.includes(month)) {
+      return month.addAssets(response, true);
+    }
+    return addLoadedAssets(month, response, (ids) => this.#runAssetCallback(ids, () => ({ remove: true })));
+  }
+
+  #applyLiveChange<T>(ids: string[], apply: (...args: Parameters<LiveChange['apply']>) => T) {
+    recordLiveChange(this.months, { ids, apply });
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    return apply(new Set(ids), false);
   }
 
   async findTimelineMonthForAsset(asset: AssetDescriptor | AssetResponseDto) {
@@ -455,7 +489,7 @@ export class TimelineManager extends VirtualScrollManager {
 
     const { id } = asset;
     let { timelineMonth } = findTimelineMonthForAssetUtil(this, id) ?? {};
-    if (timelineMonth) {
+    if (timelineMonth?.isLoaded) {
       return timelineMonth;
     }
 
@@ -530,13 +564,11 @@ export class TimelineManager extends VirtualScrollManager {
 
   /** Executes callback on assets, handling moves between groups and removals due to filter criteria. */
   update(ids: string[], callback: (asset: TimelineAsset) => void) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    return this.#runAssetCallback(new Set(ids), callback);
+    return this.#applyLiveChange(ids, (ids) => this.#runAssetCallback(ids, callback));
   }
 
   removeAssets(ids: string[]) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    const result = this.#runAssetCallback(new Set(ids), () => ({ remove: true }));
+    const result = this.#applyLiveChange(ids, (ids) => this.#runAssetCallback(ids, () => ({ remove: true })));
     return [...result.notUpdated];
   }
 
@@ -564,7 +596,10 @@ export class TimelineManager extends VirtualScrollManager {
     const context = new GroupInsertionCache();
     const monthCount = this.months.length;
     for (const asset of assets) {
-      this.upsertSegmentForAsset(asset).addTimelineAsset(asset, context);
+      const month = this.upsertSegmentForAsset(asset);
+      if (month.isLoaded || month.isLoading) {
+        month.addTimelineAsset(asset, context);
+      }
     }
     if (this.months.length !== monthCount) {
       this.postCreateSegments();
@@ -572,12 +607,19 @@ export class TimelineManager extends VirtualScrollManager {
     this.postUpsert(context);
   }
 
-  #updateAssets(assets: TimelineAsset[]) {
+  #updateAssets(assets: TimelineAsset[], isReplay = false) {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const cache = new Map<string, TimelineAsset>(assets.map((asset) => [asset.id, asset]));
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const idsToUpdate = new Set(cache.keys());
-    const result = this.#runAssetCallback(idsToUpdate, (asset) => void updateObject(asset, cache.get(asset.id)));
+    const result = this.#runAssetCallback(idsToUpdate, (asset) => {
+      const source = cache.get(asset.id)!;
+      if (isReplay) {
+        replaceAsset(asset, source);
+      } else {
+        updateObject(asset, source);
+      }
+    });
     const notUpdated: TimelineAsset[] = Array.from(result.notUpdated, (assetId) => cache.get(assetId)!);
     return notUpdated;
   }

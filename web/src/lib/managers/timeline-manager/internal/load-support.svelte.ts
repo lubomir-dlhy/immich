@@ -12,9 +12,11 @@ export async function loadFromTimeBuckets(
   options: TimelineManagerOptions,
   signal: AbortSignal,
 ): Promise<void> {
-  if (timelineMonth.getFirstAsset()) {
+  if (timelineMonth.isLoaded) {
     return;
   }
+  timelineMonth.timelineDays = [];
+  timelineMonth.changesWhileLoading = [];
 
   const timeBucket = toISOYearMonthUTC(timelineMonth.yearMonth);
   const bucketResponse = await queryTimeBucket({ ...authManager.params, ...options, timeBucket }, signal);
@@ -36,7 +38,7 @@ export async function loadFromTimeBuckets(
     }
   }
 
-  const unprocessedAssets = timelineMonth.addAssets(bucketResponse, true);
+  const unprocessedAssets = timelineManager.addLoadedAssets(timelineMonth, bucketResponse);
   if (unprocessedAssets.length > 0) {
     console.error(
       `Warning: getTimeBucket API returning assets not in requested month: ${timelineMonth.yearMonth.month}, ${JSON.stringify(
