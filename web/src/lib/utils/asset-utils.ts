@@ -10,6 +10,7 @@ import { downloadUrlPost } from '#lib/utils.ts';
 import { getByteUnitString } from '#lib/utils/byte-units.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
 import { navigate } from '#lib/utils/navigation.ts';
+import { selectAllMonths } from '#lib/utils/select-all-months.ts';
 import { asQueryString } from '#lib/utils/shared-links.ts';
 import {
   getBaseUrl,
@@ -197,24 +198,9 @@ export const selectAllAssets = async (timelineManager: TimelineManager, assetInt
     // Selection is already ongoing
     return;
   }
-  assetInteraction.selectAll = true;
 
   try {
-    for (const timelineMonth of timelineManager.months) {
-      if (!timelineMonth.isLoaded) {
-        await timelineManager.loadTimelineMonth(timelineMonth.yearMonth);
-      }
-
-      if (!assetInteraction.selectAll) {
-        assetInteraction.clear();
-        break; // Cancelled
-      }
-      assetInteraction.selectAssets([...timelineMonth.assetsIterator()]);
-
-      for (const dateGroup of timelineMonth.timelineDays) {
-        assetInteraction.addGroupToMultiselectGroup(dateGroup.groupTitle);
-      }
-    }
+    await selectAllMonths(timelineManager, assetInteraction);
   } catch (error) {
     const $t = get(t);
     handleError(error, $t('errors.error_selecting_all_assets'));

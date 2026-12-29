@@ -59,4 +59,23 @@ describe('AssetMultiSelectManager', () => {
     cleanup();
     queryClient.clear();
   });
+
+  it('reads the active user once for the whole selection', () => {
+    const user = factory.user();
+    authManager.setUser(user);
+    authManager.setPreferences(factory.preferences());
+    const assets = factory.many(50, () => factory.timelineAsset({ ownerId: user.id }));
+    const getUser = vi.spyOn(Object.getPrototypeOf(authManager), 'user', 'get');
+
+    const cleanup = $effect.root(() => {
+      sut.selectAssets(assets);
+      expect(sut.isAllUserOwned).toBe(true);
+      expect(sut.ownedAssets).toHaveLength(50);
+    });
+
+    expect(getUser.mock.calls.length).toBeLessThan(5);
+    cleanup();
+    getUser.mockRestore();
+    queryClient.clear();
+  });
 });
