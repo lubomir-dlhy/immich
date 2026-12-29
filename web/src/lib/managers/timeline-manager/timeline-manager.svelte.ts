@@ -640,6 +640,9 @@ export class TimelineManager extends VirtualScrollManager {
       if (notUpdated.size === 0) {
         break;
       }
+      if (!month.mayContainAny(notUpdated)) {
+        continue;
+      }
       const result = month.runAssetCallback(notUpdated, callback);
       if (result.moveAssets.length > 0) {
         assetsToMoveSegments.push(result.moveAssets);
