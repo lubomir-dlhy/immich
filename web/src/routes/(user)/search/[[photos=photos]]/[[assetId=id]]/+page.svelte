@@ -28,13 +28,16 @@
   import { parseUtcDate } from '#lib/utils/date-time.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { isAlbumsRoute, isPeopleRoute } from '#lib/utils/navigation.ts';
+  import { PetSearchUpdates } from '#lib/utils/pet-search-updates.ts';
   import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import {
+    AssetOrder,
     AssetTypeEnum,
     AssetVisibility,
     getPet,
     getPets,
     rejectPetAppearances,
+    searchAssetStatistics,
     type AssetBulkUpdateDto,
     type AssetResponseDto,
     type MetadataSearchDto,
@@ -59,7 +62,8 @@
     mdiPawOff,
     mdiSelectAll,
   } from '@mdi/js';
-  import { onMount, tick } from 'svelte';
+  import { isEqual } from 'lodash-es';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -222,7 +226,8 @@
       });
       assetMultiSelectManager.clear();
       toastManager.primary($t('not_a_pet_selected_count', { values: { count: rejected } }));
-      onPetAssignmentsUpdate();
+      removeResults(assetIds);
+      petUpdates.add(assetIds, { immediate: true });
     } catch (error) {
       handleError(error, $t('pet_assignment_failed'));
     }
@@ -324,14 +329,66 @@
     }
   };
 
-  const onPetAssignmentsUpdate = () => {
-    if (!currentPetId) {
+  const refreshPet = async (petId: string) => {
+    const request = getPet({ id: petId });
+    const [previous, current] = await Promise.allSettled([petRequests[petId], request]);
+    if (!isEqual(previous, current)) {
+      petRequests[petId] = request;
+      petRevision++;
+    }
+  };
+
+  const countMatchesInLoadedRange = async () => {
+    if (isSmartSearch || terms.order === AssetOrder.Asc) {
       return;
     }
+    const takenAfter = resultsQuery.hasNextPage ? searchResultAssets.at(-1)?.fileCreatedAt : terms.takenAfter;
+    try {
+      const { total } = await searchAssetStatistics({ statisticsSearchDto: { ...searchDto, takenAfter } });
+      return total;
+    } catch {
+      return;
+    }
+  };
 
-    delete petRequests[currentPetId];
-    petRevision++;
-    reloadResults();
+  const refreshPetResults = async (assetIds: Set<string>) => {
+    const petId = currentPetId;
+    if (!petId) {
+      return true;
+    }
+
+    const pages = resultsQuery.data?.pages;
+    const loadedIds = new Set(searchResultAssets.map(({ id }) => id));
+    const isShown = searchResultAssets.some(({ id }) => assetIds.has(id));
+    const [total] = await Promise.all([isShown ? undefined : countMatchesInLoadedRange(), refreshPet(petId)]);
+    if (petId !== currentPetId) {
+      return true;
+    }
+    if (resultsQuery.isFetching || pages !== resultsQuery.data?.pages) {
+      return false;
+    }
+    if (total === loadedIds.size) {
+      return true;
+    }
+
+    const { data } = await resultsQuery.refetch();
+    return data?.pages.length === undefined || data.pages.length <= (pages?.length ?? 1);
+  };
+
+  const petUpdates = new PetSearchUpdates({ check: refreshPetResults });
+  onDestroy(() => petUpdates.stop());
+
+  const onPetAssignmentsUpdate = ({ assetIds }: { assetIds: string[] }) => {
+    if (currentPetId) {
+      const isOpen = assetViewerManager.isViewing && assetIds.includes(assetViewerManager.asset?.id ?? '');
+      petUpdates.add(assetIds, { immediate: isOpen });
+    }
+  };
+
+  const onAssetsDelete = (assetIds: string[]) => {
+    if (currentPetId) {
+      petUpdates.remember(assetIds);
+    }
   };
 
   const onAssetsArchive = (assetIds: string[]) => {
@@ -362,7 +419,14 @@
 </script>
 
 <svelte:window bind:scrollY />
-<OnEvents {onAlbumAddAssets} {onAssetsArchive} {onAssetsUnarchive} {onAssetsUpdate} {onPetAssignmentsUpdate} />
+<OnEvents
+  {onAlbumAddAssets}
+  {onAssetsArchive}
+  {onAssetsDelete}
+  {onAssetsUnarchive}
+  {onAssetsUpdate}
+  {onPetAssignmentsUpdate}
+/>
 
 {#if searchTermKeys.length > 0}
   <section id="search-chips" class="mx-auto mt-24 w-full max-w-7xl px-4 sm:px-8 lg:px-12">
