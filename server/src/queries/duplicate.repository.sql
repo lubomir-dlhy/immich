@@ -81,7 +81,7 @@ from
 where
   "asset"."duplicateId" = "singletons"."duplicateId"
 
--- DuplicateRepository.get
+-- DuplicateRepository.getMany
 select
   "asset"."duplicateId",
   json_agg(
@@ -122,7 +122,7 @@ from
 where
   "asset"."visibility" in ('archive', 'timeline')
   and "asset"."ownerId" = $1::uuid
-  and "asset"."duplicateId" = $2::uuid
+  and "asset"."duplicateId" = any ($2::uuid[])
   and "asset"."deletedAt" is null
   and "asset"."stackId" is null
 group by
