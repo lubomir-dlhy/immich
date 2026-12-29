@@ -741,6 +741,140 @@ describe('TimelineManager', () => {
     });
   });
 
+  describe('live changes in months that are not loaded', () => {
+    let timelineManager: TimelineManager;
+    let respond: ((assets?: TimelineAsset[]) => void)[];
+    const january = { year: 2024, month: 1 };
+    const assetOn = (date: string) =>
+      deriveLocalDateTimeFromFileCreatedAt(
+        factory.timelineAsset({
+          visibility: AssetVisibility.Timeline,
+          fileCreatedAt: fromISODateTimeUTCToObject(`${date}T12:00:00.000Z`),
+        }),
+      );
+    const idsIn = (month: number) =>
+      getTimelineMonthByDate(timelineManager, { year: 2024, month })
+        ?.getAssets()
+        .map(({ id }) => id);
+
+    beforeEach<Context>(async ({ api }) => {
+      respond = [];
+      api.on({
+        getTimeBuckets: () => ({
+          json: [
+            { count: 1, timeBucket: '2024-03-01' },
+            { count: 3, timeBucket: '2024-01-01' },
+          ],
+        }),
+        getTimeBucket: () =>
+          new Promise((resolve) => {
+            respond.push((assets) => resolve(assets ? { json: toResponseDto(...assets) } : { status: 500 }));
+          }),
+      });
+      timelineManager = new TimelineManager();
+      await timelineManager.updateViewport({ width: 1588, height: 0 });
+    });
+
+    afterEach(() => {
+      timelineManager.destroy();
+    });
+
+    const startLoading = async (yearMonth = january) => {
+      const requests = respond.length;
+      const done = timelineManager.loadTimelineMonth(yearMonth);
+      await vi.waitFor(() => expect(respond).toHaveLength(requests + 1));
+      return { done, respond: respond[requests] };
+    };
+
+    const events: Record<string, (asset: TimelineAsset) => void> = {
+      upsertAssets: (asset) => timelineManager.upsertAssets([asset]),
+      upsertAssetsFromLiveEvent: (asset) => timelineManager.upsertAssetsFromLiveEvent([asset]),
+    };
+
+    test.for(Object.keys(events))('loads the whole month after %s', async (event) => {
+      const assets = [assetOn('2024-01-20'), assetOn('2024-01-15'), assetOn('2024-01-10')];
+      events[event]({ ...assets[1], isFavorite: true });
+
+      const loading = await startLoading();
+      loading.respond(assets);
+      await loading.done;
+
+      expect(idsIn(1)).toEqual(assets.map(({ id }) => id));
+      expect(getTimelineMonthByDate(timelineManager, january)?.assetsCount).toBe(3);
+    });
+
+    test('keeps an upload that is missing from an older response', async () => {
+      const [newest, uploaded, oldest] = [assetOn('2024-01-20'), assetOn('2024-01-15'), assetOn('2024-01-10')];
+      const loading = await startLoading();
+
+      timelineManager.upsertAssetsFromLiveEvent([uploaded]);
+      loading.respond([newest, oldest]);
+      await loading.done;
+
+      expect(idsIn(1)).toEqual([newest.id, uploaded.id, oldest.id]);
+    });
+
+    test('applies changes that are missing from an older response', async () => {
+      const [removed, favorited, moved, untouched] = ['20', '15', '10', '05'].map((day) => assetOn(`2024-01-${day}`));
+      const march = await startLoading({ year: 2024, month: 3 });
+      march.respond([assetOn('2024-03-01')]);
+      await march.done;
+      const loading = await startLoading();
+
+      const later = fromISODateTimeUTCToObject('2024-03-20T12:00:00.000Z');
+      timelineManager.removeAssets([removed.id]);
+      timelineManager.update([favorited.id], (asset) => void (asset.isFavorite = true));
+      timelineManager.upsertAssets([{ ...moved, ratio: moved.ratio + 1, fileCreatedAt: later, localDateTime: later }]);
+      loading.respond([removed, favorited, moved, untouched]);
+      await loading.done;
+
+      expect(idsIn(1)).toEqual([favorited.id, untouched.id]);
+      expect(getTimelineMonthByDate(timelineManager, january)?.getFirstAsset().isFavorite).toBe(true);
+      expect(idsIn(3)).toHaveLength(2);
+      expect(idsIn(3)).toContain(moved.id);
+    });
+
+    test('loads the whole month after a canceled load', async () => {
+      const assets = [assetOn('2024-01-20'), assetOn('2024-01-15')];
+      const canceled = await startLoading();
+      timelineManager.upsertAssets([assets[1]]);
+      getTimelineMonthByDate(timelineManager, january)?.cancel();
+      await canceled.done;
+      timelineManager.upsertAssets([assets[1]]);
+
+      const loading = await startLoading();
+      loading.respond(assets);
+      await loading.done;
+
+      expect(idsIn(1)).toEqual(assets.map(({ id }) => id));
+    });
+
+    test('loads the whole month after a failed request', async ({ logger }) => {
+      const assets = [assetOn('2024-01-20'), assetOn('2024-01-15')];
+      const failed = await startLoading();
+      timelineManager.upsertAssets([assets[1]]);
+      failed.respond();
+      await failed.done;
+      expect(logger.error).toHaveBeenCalledWith(/handleError/);
+
+      const loading = await startLoading();
+      loading.respond(assets);
+      await loading.done;
+
+      expect(idsIn(1)).toEqual(assets.map(({ id }) => id));
+    });
+
+    test('requests a month without assets once', async () => {
+      const loading = await startLoading();
+      loading.respond([]);
+      await loading.done;
+      await timelineManager.loadTimelineMonth(january);
+
+      expect(respond).toHaveLength(1);
+      expect(getTimelineMonthByDate(timelineManager, january)?.assetsCount).toBe(0);
+    });
+  });
+
   describe('removeAssets', () => {
     let timelineManager: TimelineManager;
 
