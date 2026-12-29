@@ -11,6 +11,24 @@ describe('AssetMultiSelectManager', () => {
     sut = new AssetMultiSelectManager();
   });
 
+  it('looks up selection candidates without scanning the range', () => {
+    let reads = 0;
+    const candidates = Array.from({ length: 1000 }, (_, index) => {
+      const asset = factory.timelineAsset();
+      return Object.defineProperty(asset, 'id', { get: () => (reads++, `asset-${index}`), enumerable: true });
+    });
+
+    sut.setAssetSelectionCandidates(candidates);
+    for (let index = 0; index < 50; index++) {
+      expect(sut.hasSelectionCandidate(`asset-${999 - index}`)).toBe(true);
+    }
+    expect(sut.hasSelectionCandidate('other')).toBe(false);
+    expect(reads).toBe(1000);
+
+    sut.clearCandidates();
+    expect(sut.hasSelectionCandidate('asset-0')).toBe(false);
+  });
+
   it('calculates derived values from selection', () => {
     sut.selectAsset(factory.timelineAsset({ isFavorite: true, visibility: AssetVisibility.Archive, isTrashed: true }));
     sut.selectAsset(
