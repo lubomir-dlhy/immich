@@ -477,33 +477,75 @@ from
   "agg"
 
 -- AssetRepository.getAssetIdByCity
+select
+  "updateId"
+from
+  "asset"
+where
+  "ownerId" = $1::uuid
+order by
+  "updateId"
+limit
+  $2
+offset
+  $3
 with
-  "cities" as (
-    select
+  "own_cities" as materialized (
+    select distinct
+      on ("city") "assetId",
       "city"
     from
       "asset_exif"
     where
-      "city" is not null
-    group by
-      "city"
-    having
-      count("assetId") >= $1
+      "assetId" = any (
+        array(
+          (
+            select
+              "id"
+            from
+              "asset"
+            where
+              "ownerId" = $1::uuid
+              and "visibility" = $2
+              and "type" = $3
+              and "deletedAt" is null
+            order by
+              "updateId"
+            limit
+              $4
+          )
+        )
+      )
+      and "city" is not null
+    order by
+      "city",
+      asset_exif.ctid
   )
-select distinct
-  on ("asset_exif"."city") "assetId" as "data",
-  "asset_exif"."city" as "value"
+select
+  "assetId" as "data",
+  "city" as "value"
 from
-  "asset"
-  inner join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
-  inner join "cities" on "asset_exif"."city" = "cities"."city"
+  "own_cities"
 where
-  "ownerId" = $2::uuid
-  and "visibility" = $3
-  and "type" = $4
-  and "deletedAt" is null
+  (
+    select
+      count(*) as "count"
+    from
+      (
+        select
+          "asset_exif"."assetId"
+        from
+          "asset_exif"
+        where
+          "asset_exif"."city" = "own_cities"."city"
+        limit
+          $5
+      ) as "city_assets"
+  ) >= $6
+order by
+  "city"
 limit
-  $5
+  $7
 
 -- AssetRepository.getRecentlyCreatedAssetIds
 select
