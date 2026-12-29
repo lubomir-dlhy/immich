@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import { checkFontSource } from './src/lib/assets/fonts/GoogleSansSubsets/check-source.ts';
 
 const buildDir = 'build';
 const inlineTags = ['script', 'style'];
@@ -167,6 +168,7 @@ export default defineConfig({
       },
     }),
     cspManifest(),
+    checkFontSource(),
     testing(),
 
     process.env.BUILD_STATS === 'true'
