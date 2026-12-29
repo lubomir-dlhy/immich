@@ -4,7 +4,7 @@ import '../table/local/asset.dart';
 import '../table/local/album.dart';
 import '../table/local/album_asset.dart';
 
-mergedAsset:
+mergedAsset(:from_date AS TEXT OR NULL, :before_date AS TEXT OR NULL):
 SELECT
 	rae.id as remote_id,
 	(SELECT lae.id FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1) as local_id,
@@ -38,7 +38,7 @@ WHERE
 	rae.deleted_at IS NULL
 	AND rae.visibility = 0 -- timeline visibility
 	AND rae.owner_id IN :user_ids
-	AND rae.group_date IS NOT NULL
+	AND rae.group_date >= COALESCE(:from_date, '') AND rae.group_date < COALESCE(:before_date, '~')
 	AND (
 		rae.stack_id IS NULL
 		OR rae.id = se.primary_asset_id
@@ -86,7 +86,7 @@ AND NOT EXISTS (
     INNER JOIN local_album_entity la on laa.album_id = la.id
     WHERE laa.asset_id = lae.id AND la.backup_selection = 2 -- excluded
 )
-AND lae.group_date IS NOT NULL
+AND lae.group_date >= COALESCE(:from_date, '') AND lae.group_date < COALESCE(:before_date, '~')
 ORDER BY group_date DESC, created_at DESC
 LIMIT $limit;
 

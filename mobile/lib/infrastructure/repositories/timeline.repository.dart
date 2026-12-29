@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
+import 'package:immich_mobile/data/db/util/bucket_range.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/map.model.dart';
@@ -33,26 +35,88 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         .map((users) => users..add(userId));
   }
 
-  TimelineQuery main(List<String> userIds, GroupAssetsBy groupBy) => (
-    bucketSource: () => _watchMainBucket(userIds, groupBy: groupBy),
-    assetSource: (offset, count) => _getMainBucketAssets(userIds, offset: offset, count: count),
-    origin: TimelineOrigin.main,
-  );
+  TimelineQuery main(List<String> userIds, GroupAssetsBy groupBy) {
+    var buckets = const <MergedBucketResult>[];
+    return (
+      bucketSource: () => _watchMainBucket(userIds, groupBy: groupBy, onBuckets: (rows) => buckets = rows),
+      assetSource: (offset, count) async {
+        final known = buckets;
+        final page = await _getMainAssetPage(userIds, known, offset: offset, count: count);
+        return page != null && identical(known, buckets)
+            ? page
+            : await _getMainBucketAssets(userIds, offset: offset, count: count);
+      },
+      origin: TimelineOrigin.main,
+    );
+  }
 
-  Stream<List<Bucket>> _watchMainBucket(List<String> userIds, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
+  Stream<List<Bucket>> _watchMainBucket(
+    List<String> userIds, {
+    GroupAssetsBy groupBy = GroupAssetsBy.day,
+    required void Function(List<MergedBucketResult> rows) onBuckets,
+  }) {
     if (groupBy == GroupAssetsBy.none || groupBy == GroupAssetsBy.auto) {
       throw UnsupportedError("$groupBy is not supported for watchMainBucket");
     }
 
-    return _db.mergedAssetDrift.mergedBucket(userIds: userIds, groupBy: groupBy.index).map((row) {
-      final date = row.bucketDate!.truncateDate(groupBy);
-      return TimeBucket(date: date, assetCount: row.assetCount);
-    }).watch();
+    // Counts describe the database only until the next write, drop them until the query has run again.
+    final outdated = _db
+        .tableUpdates(
+          TableUpdateQuery.onAllTables([
+            _db.remoteAssetEntity,
+            _db.stackEntity,
+            _db.localAssetEntity,
+            _db.localAlbumAssetEntity,
+            _db.localAlbumEntity,
+          ]),
+        )
+        .expand<List<MergedBucketResult>>((_) {
+          onBuckets(const []);
+          return const [];
+        });
+
+    return _db.mergedAssetDrift
+        .mergedBucket(userIds: userIds, groupBy: groupBy.index)
+        .watch()
+        .tap(onBuckets)
+        .merge(outdated)
+        .map(
+          (rows) => rows
+              .map((row) => TimeBucket(date: row.bucketDate!.truncateDate(groupBy), assetCount: row.assetCount))
+              .toList(),
+        );
   }
 
-  Future<List<BaseAsset>> _getMainBucketAssets(List<String> userIds, {required int offset, required int count}) {
+  Future<List<BaseAsset>?> _getMainAssetPage(
+    List<String> userIds,
+    List<MergedBucketResult> buckets, {
+    required int offset,
+    required int count,
+  }) async {
+    final range = findBucketRange(buckets, offset, count);
+    if (range == null) {
+      return null;
+    }
+
+    final assets = await _getMainBucketAssets(
+      userIds,
+      offset: range.offset,
+      count: count,
+      fromDate: range.fromDate,
+      beforeDate: range.beforeDate,
+    );
+    return assets.length < range.expected ? null : assets;
+  }
+
+  Future<List<BaseAsset>> _getMainBucketAssets(
+    List<String> userIds, {
+    required int offset,
+    required int count,
+    String? fromDate,
+    String? beforeDate,
+  }) {
     return _db.mergedAssetDrift
-        .mergedAsset(userIds: userIds, limit: (_) => Limit(count, offset))
+        .mergedAsset(userIds: userIds, fromDate: fromDate, beforeDate: beforeDate, limit: (_) => Limit(count, offset))
         .map(
           (row) => row.remoteId != null && row.ownerId != null
               ? RemoteAsset(
