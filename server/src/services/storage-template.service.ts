@@ -252,6 +252,10 @@ export class StorageTemplateService extends BaseService {
       return;
     }
 
+    if (await this.isInPlace(asset, metadata, stillPhoto)) {
+      return;
+    }
+
     return this.databaseRepository.withLock(DatabaseLock.StorageTemplateMigration, async () => {
       const { id, originalPath, checksum, fileSizeInByte } = asset;
       const oldPath = originalPath;
@@ -286,10 +290,24 @@ export class StorageTemplateService extends BaseService {
     });
   }
 
+  private async isInPlace(asset: StorageAsset, metadata: MoveAssetMetadata, stillPhoto?: StorageAsset) {
+    const { originalPath, fileSizeInByte, files } = asset;
+    const sidecarPath = getAssetFile(files, AssetFileType.Sidecar, { isEdited: false })?.path;
+    const needsLock =
+      !fileSizeInByte || (sidecarPath && sidecarPath !== `${originalPath}.xmp`) || this._template?.needsAlbum;
+    if (needsLock) {
+      return false;
+    }
+
+    const templatePath = await this.getTemplatePath(asset, metadata, stillPhoto, { skipDuplicateCheck: true });
+    return templatePath === originalPath;
+  }
+
   private async getTemplatePath(
     asset: StorageAsset,
     metadata: MoveAssetMetadata,
     stillPhoto: StorageAsset = asset,
+    options?: { skipDuplicateCheck: boolean },
   ): Promise<string> {
     const { storageLabel, filename } = metadata;
 
@@ -400,6 +418,10 @@ export class StorageTemplateService extends BaseService {
         if (hasDuplicationAnnotation) {
           return source;
         }
+      }
+
+      if (options?.skipDuplicateCheck) {
+        return destination;
       }
 
       let duplicateCount = 0;
